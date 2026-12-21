@@ -41,12 +41,32 @@ jobs:
           java-version: 21
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        shell: pwsh
+        run: |
+          $sdk = $env:ANDROID_SDK_ROOT
+          if (-not $sdk) { $sdk = $env:ANDROID_HOME }
+          if (-not $sdk) {
+            $cmd = Get-Command sdkmanager.bat -ErrorAction SilentlyContinue
+            if (-not $cmd) { $cmd = Get-Command sdkmanager -ErrorAction SilentlyContinue }
+            if ($cmd) {
+              $bin = Split-Path -Parent $cmd.Source
+              $sdk = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $bin))
+            }
+          }
+          if (-not $sdk -or -not (Test-Path -LiteralPath $sdk)) { throw 'Android SDK not found; set ANDROID_HOME/ANDROID_SDK_ROOT' }
+          $sdkmanager = Get-ChildItem -LiteralPath (Join-Path $sdk 'cmdline-tools') -Filter 'sdkmanager.bat' -Recurse -File -ErrorAction SilentlyContinue |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $sdkmanager) { throw 'sdkmanager.bat not found in Android SDK' }
+          "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "ANDROID_SDKMANAGER=$($sdkmanager.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "ANDROID_HOME=$sdk"
 
       - name: Install Android platform and build tools
         shell: pwsh
         run: |
-          sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
+          & $env:ANDROID_SDKMANAGER "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
+          if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed with exit code $LASTEXITCODE" }
 
       - name: Install Local+ hooks for the gate
         shell: pwsh
