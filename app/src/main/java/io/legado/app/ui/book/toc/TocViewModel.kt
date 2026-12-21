@@ -41,6 +41,8 @@ import io.legado.app.model.localBook.EpubFile
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.model.localBook.MobiFile
 import io.legado.app.model.webBook.WebBook
+import io.legado.app.localplus.toc.TxtTocRuleOrigin
+import io.legado.app.localplus.toc.setTocRuleOrigin
 import io.legado.app.ui.widget.components.importComponents.BaseImportUiState
 import io.legado.app.ui.widget.components.list.ListUiState
 import io.legado.app.ui.widget.components.list.SelectableItem
@@ -902,6 +904,9 @@ class TocViewModel(
     fun saveTocRegex(newRegex: String) {
         val book = bookState.value ?: return
         book.tocUrl = newRegex
+        book.setTocRuleOrigin(
+            if (newRegex.isBlank()) null else TxtTocRuleOrigin.USER
+        )
         upBookTocRule(book) { error ->
             if (error != null) {
                 showMessage(context.getString(R.string.toc_rule_update_failed, error.localizedMessage))

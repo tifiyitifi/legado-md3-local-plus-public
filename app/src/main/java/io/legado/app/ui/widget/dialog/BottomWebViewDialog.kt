@@ -905,7 +905,7 @@ class BottomWebViewDialog() : BottomSheetDialogFragment(R.layout.dialog_web_view
                 "http", "https" -> {
                     false
                 }
-                "legado", "yuedu" -> {
+                "legadolp", "legado", "yuedu" -> {
                     startActivity<OnLineImportActivity> {
                         data = url
                     }

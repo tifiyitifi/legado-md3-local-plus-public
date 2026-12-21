@@ -100,6 +100,8 @@ data class BookshelfManageScreenUiState(
     val selectedBooks: ImmutableList<Book> = persistentListOf(),
     val bookSort: Int = bookshelfSettingsGateway.currentSettings.bookshelfSort,
     val bookSortOrder: Int = bookshelfSettingsGateway.currentSettings.bookshelfSortOrder,
+    /** 书架位置提示策略，见 [io.legado.app.help.book.BookLocation.LocationHintMode]。 */
+    val locationHintMode: Int = bookshelfSettingsGateway.currentSettings.bookshelfLocationHintMode,
     val isDownloadRunning: Boolean = false,
     val isChangingSource: Boolean = false,
     val changeSourceProgress: String? = null,

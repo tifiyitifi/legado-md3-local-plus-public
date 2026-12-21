@@ -30,6 +30,7 @@ import io.legado.app.data.repository.SearchRepository
 import io.legado.app.domain.gateway.BookKnowledgeGateway
 import io.legado.app.domain.gateway.CoverSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
+import io.legado.app.domain.gateway.LocalShelfBookIndexGateway
 import io.legado.app.domain.gateway.PrivateAccessGateway
 import io.legado.app.domain.gateway.PrivateContentGateway
 import io.legado.app.domain.gateway.ThemeSettingsGateway
@@ -51,14 +52,17 @@ import io.legado.app.domain.usecase.ResolveBookshelfConflictUseCase
 import io.legado.app.exception.NoBooksDirException
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookLocation
 import io.legado.app.help.book.addType
 import io.legado.app.help.book.getDisplayTagList
 import io.legado.app.help.book.getExportFileName
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalManga
 import io.legado.app.help.book.supportsOrphanRecovery
 import io.legado.app.help.book.isNotShelf
 import io.legado.app.help.book.isWebFile
 import io.legado.app.help.book.parseHighlightedTags
+import io.legado.app.localplus.toc.setTocRuleOrigin
 import io.legado.app.help.book.removeType
 import io.legado.app.help.book.upKind
 import io.legado.app.help.book.updateTo
@@ -125,6 +129,7 @@ class BookInfoViewModel(
     private val otherSettingsGateway: OtherSettingsGateway,
     private val privateAccessGateway: PrivateAccessGateway,
     private val privateContentGateway: PrivateContentGateway,
+    private val localShelfBookIndexGateway: LocalShelfBookIndexGateway,
 ) : BaseViewModel(application) {
 
     val allGroups = bookGroupRepository.flowSelect().map { it.toImmutableList() }
@@ -1101,10 +1106,24 @@ class BookInfoViewModel(
         execute {
             inBookshelf = false
             invalidateShelfDuplicates()
-            if (book.isLocal) {
+            val originalDeleted = if (book.isLocal) {
                 LocalBook.deleteBook(book, deleteOriginal)
+            } else {
+                true
             }
             book.delete()
+            if (deleteOriginal && !originalDeleted) {
+                // 文件没删掉时保留索引行，用户还能从本地书库重新打开或重新定位。
+                AppLog.put("删除本地书籍原文件失败，保留本地书库索引入口: ${book.bookUrl}")
+            } else {
+                runCatching {
+                    localShelfBookIndexGateway.onBookRemoved(
+                        bookUrl = book.bookUrl,
+                        deleteOriginal = deleteOriginal,
+                        sourceIsBookUrl = book.isLocalManga,
+                    )
+                }.onFailure { AppLog.put("同步本地书库索引失败: ${book.bookUrl}", it) }
+            }
         }.onSuccess {
             success?.invoke()
         }
@@ -1115,6 +1134,7 @@ class BookInfoViewModel(
         execute {
             if (book.isLocal) {
                 book.tocUrl = ""
+                book.setTocRuleOrigin(null)
                 remoteBookRepository.refreshLocalBook(book)
             } else {
                 val bs = bookSource ?: return@execute
@@ -2110,7 +2130,16 @@ class BookInfoViewModel(
             durChapterPos = durChapterPos,
             remark = remark,
             intro = getDisplayIntro(),
+            locationPath = localLocationPath(),
         )
+    }
+
+    /**
+     * 本地书的完整可读路径；WebDAV 的 bookUrl 是远端 URL，对用户没有意义，返回 null。
+     */
+    private fun Book.localLocationPath(): String? {
+        if (!isLocal || origin.startsWith(BookType.webDavTag)) return null
+        return BookLocation.displayPath(bookUrl).takeIf { it.isNotBlank() }
     }
 
     private fun BookSource.toBookInfoSourceUi(): BookInfoSourceUi {

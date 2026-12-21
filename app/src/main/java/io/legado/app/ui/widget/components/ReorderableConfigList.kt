@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,8 +72,13 @@ fun ReorderableConfigList(
     onDismiss: () -> Unit,
     onConfirm: (List<ConfigListEntry>) -> Unit,
     reorderEnabledFirst: Boolean = false,
+    /** 草稿变化（排序/开关）回调：预设需要实时拿到当前布局做「保存/覆盖」。 */
+    onEntriesChanged: ((List<ConfigListEntry>) -> Unit)? = null,
 ) {
     var entries by remember(initialEntries) { mutableStateOf(initialEntries) }
+    if (onEntriesChanged != null) {
+        LaunchedEffect(entries) { onEntriesChanged(entries) }
+    }
     val listState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         entries = entries.toMutableList().apply { add(to.index, removeAt(from.index)) }

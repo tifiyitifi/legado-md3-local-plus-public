@@ -1,6 +1,8 @@
 package io.legado.app.ui.main
 
 import androidx.navigation3.runtime.NavKey
+import io.legado.app.feature.reader.core.random.RandomRoamScope
+import io.legado.app.feature.reader.core.random.RandomRoamScopeSerializer
 import io.legado.app.ui.book.read.ReadAloudSubPage
 import io.legado.app.ui.login.SourceLoginType
 import io.legado.app.ui.replace.ReplaceEditRoute
@@ -154,6 +156,12 @@ data object MainRouteSettingsTranslation : MainRoute
 @Serializable
 data object MainRouteImportLocal : MainRoute
 
+/**
+ * 旧版本恢复返回栈时的兼容入口；本地书库浏览已迁移到书架「本地书库」标签。
+ */
+@Serializable
+data class MainRouteLocalShelf(val showAddDialog: Boolean = false) : MainRoute
+
 @Serializable
 data object MainRouteImportRemote : MainRoute
 
@@ -182,7 +190,12 @@ data class MainRouteReadBook(
     val readAloud: Boolean = false,
     val inBookshelf: Boolean = true,
     val chapterChanged: Boolean = false,
+    /** 落点消费 token；Activity 重建时 token 不变，避免重复拉回同一位置。 */
+    val landingToken: Long = 0L,
     val sharedCoverKey: String? = null,
+    /** 进入阅读页的来源范围；决定「书架随机」从普通书架还是本地书库取数。 */
+    @Serializable(with = RandomRoamScopeSerializer::class)
+    val roamScope: RandomRoamScope = RandomRoamScope.Bookshelf,
 ) : MainRoute
 
 @Serializable

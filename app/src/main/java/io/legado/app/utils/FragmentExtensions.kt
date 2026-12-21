@@ -65,7 +65,7 @@ fun Fragment.startActivityForBook(
 
         else -> MainActivity.createReadBookIntent(requireActivity(), book.bookUrl)
     }
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     if (book.isAudio || openMangaReader) {
         intent.putExtra("bookUrl", book.bookUrl)
     }

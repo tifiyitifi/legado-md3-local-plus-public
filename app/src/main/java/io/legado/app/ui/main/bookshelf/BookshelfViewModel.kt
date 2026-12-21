@@ -37,12 +37,16 @@ import io.legado.app.domain.usecase.ImportBookshelfUseCase
 import io.legado.app.domain.usecase.RefreshTocUseCase
 import io.legado.app.domain.usecase.UpdateBooksGroupUseCase
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.help.book.BookLocation
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.localplus.localshelf.LocalShelfGroup
+import io.legado.app.localplus.localshelf.LocalShelfGroupInjection
 import io.legado.app.model.CacheBook
 import io.legado.app.model.SourceCallBack
 import io.legado.app.service.CacheBookService
 import io.legado.app.ui.config.themeConfig.TagColorPair
 import io.legado.app.utils.GSON
+import io.legado.app.utils.SearchTokens
 import io.legado.app.utils.eventBus.FlowEventBus
 import io.legado.app.utils.move
 import io.legado.app.utils.onEachParallel
@@ -115,6 +119,9 @@ class BookshelfViewModel(
     private val groupIdFlow = MutableStateFlow(initialSettings.saveTabPosition)
     private val searchKeyFlow = MutableStateFlow("")
     private val searchModeFlow = MutableStateFlow(false)
+
+    /** 进入本地书库前暂存的普通书架搜索状态。 */
+    private var savedSearch = BookshelfSearchSnapshot()
     private val loadingTextFlow = MutableStateFlow<String?>(null)
     private val activeOverlayFlow = MutableStateFlow<BookshelfOverlay?>(null)
 
@@ -317,11 +324,16 @@ class BookshelfViewModel(
         groupIdFlow,
         hiddenGroupIdsFlow
     ) { groups, selectedGroupId, hiddenIds ->
-        val visibleGroups = groups.filter { it.groupId !in hiddenIds }
+        val visibleGroups = LocalShelfGroupInjection.inject(
+            groups.filter { it.groupId !in hiddenIds }.map { it.toBookGroupUi() },
+            LocalShelfGroup.toBookGroupUi(context.getString(R.string.localplus_local_shelf)),
+        )
         BookshelfGroupSelectorState(
-            groups = visibleGroups.map { it.toBookGroupUi() }.toImmutableList(),
-            selectedGroupIndex = visibleGroups.indexOfFirst { it.groupId == selectedGroupId }
-                .coerceAtLeast(0),
+            groups = visibleGroups.toImmutableList(),
+            selectedGroupIndex = LocalShelfGroupInjection.selectedIndex(
+                visibleGroups,
+                selectedGroupId,
+            ),
             selectedGroupId = selectedGroupId
         )
     }.distinctUntilChanged()
@@ -345,33 +357,51 @@ class BookshelfViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val selectedGroupBooksFlow: SharedFlow<SelectedGroupBooksState> = groupIdFlow
         .flatMapLatest { groupId ->
-            val effectiveSortFlow = combine(groupsFlow, sortConfigFlow) { groups, sortConfig ->
-                val group = groups.find { it.groupId == groupId }
-                LocalBookshelfSort.resolveEffectiveSort(group?.bookSort, sortConfig.sort)
-            }.distinctUntilChanged()
-            val booksWithMetricsFlow = bookshelfRepository.flowBooksWithLocalMetrics(
-                booksFlow = bookRepository.flowBookShelfByGroup(groupId),
-                effectiveSortFlow = effectiveSortFlow,
-            )
-            combine(
-                booksWithMetricsFlow,
-                groupsFlow,
-                sortConfigFlow,
-                privateMarkersFlow,
-            ) { (list, localMetrics), groups, sortConfig, markers ->
-                val group = groups.find { it.groupId == groupId }
-                val books = bookshelfRepository.sortBooks(
-                    list = list,
-                    group = group,
-                    sort = sortConfig.sort,
-                    sortOrder = sortConfig.sortOrder,
-                    localMetrics = localMetrics,
+            if (LocalShelfGroup.isLocalShelf(groupId)) {
+                // 虚拟分组不是 book_groups 的一行；绝不能把负数 ID 交给 BookDao 的位掩码查询。
+                sortConfigFlow.map { sortConfig ->
+                    SelectedGroupBooksState(
+                        groupId = groupId,
+                        books = emptyList(),
+                        sortConfig = sortConfig,
+                    )
+                }
+            } else {
+                val effectiveSortFlow = combine(groupsFlow, sortConfigFlow) { groups, sortConfig ->
+                    val group = groups.find { it.groupId == groupId }
+                    LocalBookshelfSort.resolveEffectiveSort(group?.bookSort, sortConfig.sort)
+                }.distinctUntilChanged()
+                val booksWithMetricsFlow = bookshelfRepository.flowBooksWithLocalMetrics(
+                    booksFlow = bookRepository.flowBookShelfByGroup(groupId),
+                    effectiveSortFlow = effectiveSortFlow,
                 )
-                SelectedGroupBooksState(
-                    groupId = groupId,
-                    books = books.map { it.toUiItem(markers.isPrivate(it)) },
-                    sortConfig = sortConfig
-                )
+                combine(
+                    booksWithMetricsFlow,
+                    groupsFlow,
+                    sortConfigFlow,
+                    privateMarkersFlow,
+                    bookshelfSettings,
+                ) { (list, localMetrics), groups, sortConfig, markers, settings ->
+                    val group = groups.find { it.groupId == groupId }
+                    val books = bookshelfRepository.sortBooks(
+                        list = list,
+                        group = group,
+                        sort = sortConfig.sort,
+                        sortOrder = sortConfig.sortOrder,
+                        localMetrics = localMetrics,
+                    )
+                    SelectedGroupBooksState(
+                        groupId = groupId,
+                        // 位置提示按整组计算：搜索过滤不会让提示忽隐忽现，
+                        // 也让 LazyColumn 的 item 内容在同一分组内保持稳定。
+                        books = books.map { it.toUiItem(markers.isPrivate(it)) }.withPathHints(
+                            BookLocation.LocationHintMode.fromStorage(
+                                settings.bookshelfLocationHintMode
+                            )
+                        ),
+                        sortConfig = sortConfig
+                    )
+                }
             }
         }.distinctUntilChanged()
         .flowOn(Dispatchers.Default)
@@ -636,8 +666,14 @@ class BookshelfViewModel(
             item.isLocked(privateAccess, privateSettings.verifyOnOpenBook)
         }
         val selectedBooks = data.selectedBooks
-        val groups = data.groups.filter { it.groupId !in hiddenIds }
-        val allGroups = data.allGroups
+        val groups = LocalShelfGroupInjection.inject(
+            data.groups.filter { it.groupId !in hiddenIds },
+            LocalShelfGroup.toBookGroupUi(context.getString(R.string.localplus_local_shelf)),
+        )
+        val allGroups = LocalShelfGroupInjection.inject(
+            data.allGroups,
+            LocalShelfGroup.toBookGroupUi(context.getString(R.string.localplus_local_shelf)),
+        )
         val previews = data.previews
         val internal = data.internal
         val visibleGroupBooks =
@@ -659,8 +695,7 @@ class BookshelfViewModel(
         val filteredBooks = visibleGroupBooks[internal.groupId]
             ?: selectedBooks.visibleBooks.takeIf { selectedBooks.groupId == internal.groupId }
             ?: emptyList()
-        val selectedGroupIndex = groups.indexOfFirst { it.groupId == internal.groupId }
-            .coerceAtLeast(0)
+        val selectedGroupIndex = LocalShelfGroupInjection.selectedIndex(groups, internal.groupId)
         val currentGroup = allGroups.firstOrNull { it.groupId == internal.groupId }
             ?: groups.getOrNull(selectedGroupIndex)
         val currentGroupName = currentGroup?.groupName
@@ -1032,10 +1067,12 @@ class BookshelfViewModel(
         } else {
             books
         }
-        return if (!isSearchMode || searchKey.isBlank()) {
+        if (!isSearchMode) return candidates
+        val tokens = SearchTokens.of(searchKey)
+        return if (tokens.isEmpty()) {
             candidates
         } else {
-            candidates.filter { it.matches(searchKey) }
+            candidates.filter { it.matches(tokens) }
         }
     }
 
@@ -1068,6 +1105,18 @@ class BookshelfViewModel(
     }
 
     fun changeGroup(groupId: Long) {
+        // 本地书库标签有自己的搜索状态；进入时暂存普通书架搜索，离开时恢复，
+        // 否则分页容器会被书架留下的搜索分组替换，或回来后搜索被永久清掉。
+        val handoff = BookshelfSearchHandoff.onGroupChange(
+            fromGroupId = groupIdFlow.value,
+            toGroupId = groupId,
+            searchMode = searchModeFlow.value,
+            searchKey = searchKeyFlow.value,
+            saved = savedSearch,
+        )
+        savedSearch = handoff.saved
+        searchModeFlow.value = handoff.searchMode
+        searchKeyFlow.value = handoff.searchKey
         if (groupIdFlow.value != groupId) {
             // "每次验证"频率下离开分组即撤销授权，下次进来要重新验证
             privateAccessGateway.revoke(PrivateUnlockTarget.Group(groupIdFlow.value))
@@ -1546,14 +1595,6 @@ class BookshelfViewModel(
         }.onFinally {
             loadingTextFlow.value = null
         }
-    }
-
-    private fun BookShelfItem.matchesSearchKey(searchKey: String): Boolean {
-        return name.contains(searchKey, true) ||
-                author.contains(searchKey, true) ||
-                originName.contains(searchKey, true) ||
-                kind?.contains(searchKey, true) == true ||
-                customTag?.contains(searchKey, true) == true
     }
 
     private fun showMessage(resId: Int) = showMessage(context.getString(resId))

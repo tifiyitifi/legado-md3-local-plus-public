@@ -1,0 +1,102 @@
+#!/bin/sh
+set -u
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+remote=${1:-origin}
+if command -v pwsh >/dev/null 2>&1; then
+  ps=pwsh
+elif command -v powershell >/dev/null 2>&1; then
+  ps=powershell
+else
+  echo 'privacy-gate: PowerShell not found; push blocked' >&2
+  exit 1
+fi
+
+visibility=$("$ps" -NoProfile -ExecutionPolicy Bypass -File scripts/check-remote-visibility.ps1 -Remote "$remote" -VisibilityOnly) || exit 1
+visibility=$(printf '%s' "$visibility" | tr -d '\r\n')
+case "$visibility" in
+  private|public) ;;
+  *) echo 'remote-visibility: BLOCK: unknown repository visibility' >&2; exit 1 ;;
+esac
+
+status=0
+cr=$(printf '\r')
+scan_range() {
+  local_sha=$1
+  remote_ref=$2
+  remote_sha=$3
+
+  case "$local_sha" in *[!0]*) ;; *) return 0 ;; esac
+  case "$remote_ref" in refs/tags/*) return 0 ;; esac
+
+  if [ -n "$remote_sha" ] && [ "$remote_sha" != "0000000000000000000000000000000000000000" ]; then
+    range="$remote_sha..$local_sha"
+  elif git rev-parse --verify --quiet "${local_sha}~1" >/dev/null; then
+    range="${local_sha}~1..$local_sha"
+  else
+    range=""
+  fi
+  if [ -n "$range" ]; then
+    "$ps" -NoProfile -ExecutionPolicy Bypass -File scripts/privacy-gate.ps1 -Pushed -Range "$range" $([ "$visibility" = "public" ] && printf '%s' '-Strict') || status=1
+  else
+    "$ps" -NoProfile -ExecutionPolicy Bypass -File scripts/privacy-gate.ps1 -Pushed $([ "$visibility" = "public" ] && printf '%s' '-Strict') || status=1
+  fi
+}
+
+check_public_ref() {
+  local_ref=$1
+  local_sha=$2
+  remote_ref=$3
+  remote_sha=$4
+
+  case "$local_sha" in *[!0]*) ;; *) echo 'privacy-gate: BLOCK: deleting public refs is not allowed' >&2; return 1 ;; esac
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/squash-release)
+      case "$local_ref" in
+        refs/heads/squash-only|refs/heads/squash-release) ;;
+        *) echo 'privacy-gate: BLOCK: only squash-only/squash-release may push public release branches' >&2; return 1 ;;
+      esac
+      if [ -n "$remote_sha" ] && [ "$remote_sha" != "0000000000000000000000000000000000000000" ]; then
+        if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+          echo 'privacy-gate: BLOCK: public release branch update must be a fast-forward' >&2
+          return 1
+        fi
+      fi
+      ;;
+    refs/tags/v*)
+      case "$local_ref" in
+        refs/tags/v*) ;;
+        *) echo 'privacy-gate: BLOCK: public tags must be pushed from a v* tag' >&2; return 1 ;;
+      esac
+      if [ -n "$remote_sha" ] && [ "$remote_sha" != "0000000000000000000000000000000000000000" ]; then
+        echo 'privacy-gate: BLOCK: public tags cannot be overwritten' >&2
+        return 1
+      fi
+      ;;
+    *)
+      echo 'privacy-gate: BLOCK: only main, squash-release and v* tags may be pushed to the public repository' >&2
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+if [ -t 0 ]; then
+  if [ "$visibility" = "public" ]; then
+    echo 'privacy-gate: BLOCK: public pushes require explicit release refs' >&2
+    exit 1
+  fi
+  "$ps" -NoProfile -ExecutionPolicy Bypass -File scripts/privacy-gate.ps1 -Pushed || status=1
+else
+  while read local_ref local_sha remote_ref remote_sha; do
+    [ -z "${local_sha:-}" ] && continue
+    local_sha=${local_sha%$cr}
+    remote_sha=${remote_sha%$cr}
+    if [ "$visibility" = "public" ]; then
+      check_public_ref "$local_ref" "$local_sha" "$remote_ref" "$remote_sha" || status=1
+    fi
+    case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+    scan_range "$local_sha" "$remote_ref" "$remote_sha"
+  done
+fi
+exit "$status"

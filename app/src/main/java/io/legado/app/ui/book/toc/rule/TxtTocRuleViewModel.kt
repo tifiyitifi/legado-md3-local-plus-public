@@ -6,6 +6,7 @@ import io.legado.app.R
 import io.legado.app.base.BaseRuleViewModel
 import io.legado.app.data.entities.TxtTocRule
 import io.legado.app.data.repository.TxtTocRuleRepository
+import io.legado.app.data.repository.ReadSettingsRepository
 import io.legado.app.data.repository.UploadRepository
 import io.legado.app.ui.widget.components.importComponents.BaseImportUiState
 import io.legado.app.ui.widget.components.list.InteractionState
@@ -20,13 +21,17 @@ import io.legado.app.utils.sendToClip
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 class TxtTocRuleViewModel(
     application: Application,
     uploadRepository: UploadRepository,
     private val repository: TxtTocRuleRepository,
+    private val readSettingsRepository: ReadSettingsRepository,
 ) : BaseRuleViewModel<TxtTocRuleItemUi, TxtTocRule, Long, TxtTocRuleUiState>(
     application,
     TxtTocRuleUiState(interaction = InteractionState(isLoading = true)),
@@ -34,6 +39,25 @@ class TxtTocRuleViewModel(
 ) {
     private val _effects = MutableSharedFlow<TxtTocRuleEffect>(extraBufferCapacity = 16)
     val effects = _effects.asSharedFlow()
+
+    private val _smartTxtTocEnabled = MutableStateFlow(
+        readSettingsRepository.currentSettings.smartTxtTocEnabled
+    )
+    val smartTxtTocEnabled = _smartTxtTocEnabled.asStateFlow()
+
+    private val _smartTxtTocReevaluateOnChange = MutableStateFlow(
+        readSettingsRepository.currentSettings.smartTxtTocReevaluateOnChange
+    )
+    val smartTxtTocReevaluateOnChange = _smartTxtTocReevaluateOnChange.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            readSettingsRepository.settings.collect { settings ->
+                _smartTxtTocEnabled.value = settings.smartTxtTocEnabled
+                _smartTxtTocReevaluateOnChange.value = settings.smartTxtTocReevaluateOnChange
+            }
+        }
+    }
 
     override val rawDataFlow: Flow<List<TxtTocRule>> = repository.flowAll()
 
@@ -79,6 +103,9 @@ class TxtTocRuleViewModel(
             is TxtTocRuleIntent.UpdateImportItem -> updateImportItem(intent.index, intent.rule)
             TxtTocRuleIntent.SaveImportedRules -> saveImportedRules()
             TxtTocRuleIntent.ImportBuiltInRules -> importBuiltInRules()
+            is TxtTocRuleIntent.SetSmartTxtTocEnabled -> setSmartTxtTocEnabled(intent.enabled)
+            is TxtTocRuleIntent.SetSmartTxtTocReevaluateOnChange ->
+                setSmartTxtTocReevaluateOnChange(intent.enabled)
         }
     }
 
@@ -191,6 +218,34 @@ class TxtTocRuleViewModel(
             DefaultData.importDefaultTocRules()
             _effects.emit(
                 TxtTocRuleEffect.ShowMessage(context.getString(R.string.import_built_in_rules))
+            )
+        }
+    }
+
+    private fun setSmartTxtTocEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            readSettingsRepository.setSmartTxtTocEnabled(enabled)
+            _effects.emit(
+                TxtTocRuleEffect.ShowMessage(
+                    context.getString(
+                        if (enabled) R.string.smart_txt_toc_enabled
+                        else R.string.smart_txt_toc_disabled
+                    )
+                )
+            )
+        }
+    }
+
+    private fun setSmartTxtTocReevaluateOnChange(enabled: Boolean) {
+        viewModelScope.launch {
+            readSettingsRepository.setSmartTxtTocReevaluateOnChange(enabled)
+            _effects.emit(
+                TxtTocRuleEffect.ShowMessage(
+                    context.getString(
+                        if (enabled) R.string.smart_txt_toc_reevaluate_on
+                        else R.string.smart_txt_toc_reevaluate_off
+                    )
+                )
             )
         }
     }

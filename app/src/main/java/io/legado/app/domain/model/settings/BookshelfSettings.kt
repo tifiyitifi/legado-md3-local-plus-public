@@ -64,6 +64,10 @@ data class BookshelfSettings(
      */
     val bookshelfGridImmersive: Boolean = false,
     val bookshelfSearchActionDirectToSearch: Boolean = true,
+    /** 书架位置提示策略，见 BookLocation.LocationHintMode：0 关闭 / 1 仅同名冲突 / 2 总是。 */
+    val bookshelfLocationHintMode: Int = 2,
+    /** 本地书库卡片上文件修改时间的格式，见 [DEFAULT_LOCAL_SHELF_DATE_FORMAT]。 */
+    val localShelfDateFormat: String = DEFAULT_LOCAL_SHELF_DATE_FORMAT,
     val autoRefreshBook: Boolean = false,
     val saveTabPosition: Long = BookGroup.IdAll,
 ) {
@@ -71,6 +75,9 @@ data class BookshelfSettings(
     val gridImmersiveActive: Boolean
         get() = bookshelfGridImmersive && bookshelfGridLayout != 0
 }
+
+/** 本地书库日期默认格式：标准短横线日期，可读且跨年无歧义。 */
+const val DEFAULT_LOCAL_SHELF_DATE_FORMAT = "yyyy-MM-dd"
 
 enum class BookshelfHeaderStyle(val storageValue: String) {
     Hidden("hidden"),

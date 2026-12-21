@@ -29,6 +29,8 @@ import io.legado.app.data.repository.ReadPreferences
 import io.legado.app.ui.book.read.ConfigUpdate
 import io.legado.app.ui.book.read.ReadBookButtonConfigItem
 import io.legado.app.ui.book.read.ReadBookIntent
+import io.legado.app.ui.book.read.ChapterNavPlacement
+import io.legado.app.ui.book.read.SavedBottomBarPreset
 import io.legado.app.ui.book.read.ReadBookStyleConfig
 import io.legado.app.ui.widget.components.pager.pagerHeight
 import io.legado.app.ui.widget.components.pager.rememberPagerAnimatedHeight
@@ -48,6 +50,9 @@ fun ReadStyleContent(
     onPageChanged: (Int) -> Unit = {},
     readMenuCustomIcons: Map<String, String> = emptyMap(),
     bottomBarButtons: List<ReadBookButtonConfigItem> = emptyList(),
+    chapterNav: ChapterNavPlacement = ChapterNavPlacement.Inline,
+    progressSlotIds: List<String> = emptyList(),
+    bottomBarPresets: List<SavedBottomBarPreset> = emptyList(),
     preferences: ReadPreferences,
     eyeProtectionEnabled: Boolean,
     modifier: Modifier = Modifier,
@@ -116,6 +121,9 @@ fun ReadStyleContent(
                         styleConfig = styleConfig,
                         customIcons = readMenuCustomIcons,
                         bottomBarButtons = bottomBarButtons,
+                        chapterNav = chapterNav,
+                        progressSlotIds = progressSlotIds,
+                        bottomBarPresets = bottomBarPresets,
                         onIntent = onIntent,
                     )
                 }

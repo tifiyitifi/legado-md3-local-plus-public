@@ -17,6 +17,8 @@ data class TxtTocRulePreviewUiState(
     val editingRule: TxtTocRule? = null,
     val searchQuery: String = "",
     val showSearch: Boolean = false,
+    val detecting: Boolean = false,
+    val detection: TxtTocDetectionUi? = null,
 ) {
     val filteredRules: ImmutableList<TocRulePreviewItem>
         get() = if (searchQuery.isBlank()) rules
@@ -35,6 +37,16 @@ data class TocRulePreviewItem(
     val chapters: ImmutableList<String> = persistentListOf(),
 )
 
+@Stable
+data class TxtTocDetectionUi(
+    val source: String,
+    val chapterRule: String,
+    val estimatedChapterCount: Int,
+    val score: Float,
+    val autoApplicable: Boolean,
+    val tocSummary: String?,
+)
+
 sealed interface TxtTocRulePreviewSheet {
     data class ChapterList(val item: TocRulePreviewItem) : TxtTocRulePreviewSheet
 }
@@ -51,6 +63,7 @@ sealed interface TxtTocRulePreviewIntent {
     data object ToggleSearch : TxtTocRulePreviewIntent
     data class UpdateSearchQuery(val query: String) : TxtTocRulePreviewIntent
     data object ApplyRule : TxtTocRulePreviewIntent
+    data object ApplyDetection : TxtTocRulePreviewIntent
 }
 
 sealed interface TxtTocRulePreviewEffect {

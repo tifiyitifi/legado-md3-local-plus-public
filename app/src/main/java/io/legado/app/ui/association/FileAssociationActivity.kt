@@ -20,6 +20,8 @@ import io.legado.app.R
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.constant.AppLog
 import io.legado.app.domain.gateway.OtherSettingsGateway
+import io.legado.app.exception.NoStackTraceException
+import io.legado.app.exception.UnsupportedTextFileException
 import io.legado.app.feature.rss.source.RssSourceImportDialog
 import io.legado.app.help.config.BubblePackageManager
 import io.legado.app.ui.main.MainIntent
@@ -30,6 +32,7 @@ import io.legado.app.lib.permission.PermissionsCompat
 import io.legado.app.ui.main.MainActivity
 import io.legado.app.ui.widget.components.filePicker.FilePickerSheet
 import io.legado.app.ui.widget.components.progressIndicator.AppCircularProgressIndicator
+import io.legado.app.utils.FileDoc
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.RealPathUtil
 import io.legado.app.utils.buildMainHandler
@@ -153,6 +156,8 @@ class FileAssociationActivity : BaseComposeActivity(transparent = true) {
         }
         intent.data?.let { data ->
             if (data.isContentScheme() && data.canRead()) {
+                // VIEW 进来的单文件 Uri 也可能带可持久化授权；失败时 importBook 会复制到书库。
+                data.takePersistablePermissionSafely(this)
                 viewModel.dispatchIntent(data)
             } else {
                 PermissionsCompat.Builder()
@@ -168,6 +173,21 @@ class FileAssociationActivity : BaseComposeActivity(transparent = true) {
                     }.request()
             }
         } ?: finish()
+    }
+
+    private fun copyToPrivateBooks(uri: Uri): Uri {
+        val name = FileDoc.fromUri(uri, false).name.ifBlank {
+            "book_${System.currentTimeMillis()}.txt"
+        }
+        val dir = File(appCtx.externalFiles, "books").apply { mkdirs() }
+        // 同名文件不能互相覆盖：两份内容不同的书都可能叫 book.txt。
+        val target = File(dir, uniqueFileName(name) { File(dir, it).exists() })
+        contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(target).use { output ->
+                input.copyTo(output)
+            }
+        } ?: throw NoStackTraceException("无法读取文件")
+        return Uri.fromFile(target)
     }
 
     @Composable
@@ -244,7 +264,10 @@ class FileAssociationActivity : BaseComposeActivity(transparent = true) {
             runCatching {
                 withContext(IO) {
                     if (treeUri == null) {
-                        viewModel.importBook(uri)
+                        // 没有书库目录时不能长期持有外部 content Uri：授权可能只在本进程有效。
+                        // 复制到应用私有书库，保证分身/双开或重启后仍能打开。
+                        val target = if (uri.isContentScheme()) copyToPrivateBooks(uri) else uri
+                        viewModel.importBook(target)
                     } else if (treeUri.isContentScheme()) {
                         val treeDoc =
                             DocumentFile.fromTreeUri(this@FileAssociationActivity, treeUri)
@@ -297,6 +320,16 @@ class FileAssociationActivity : BaseComposeActivity(transparent = true) {
                         showSelectDirFlow.value = true
                     }
 
+                    is UnsupportedTextFileException -> {
+                        toastOnUi(
+                            it.localizedMessage
+                                ?: appCtx.getString(R.string.unsupported_text_file)
+                        )
+                        handler.postDelayed(2000) {
+                            finish()
+                        }
+                    }
+
                     else -> {
                         val msg = "导入书籍失败\n${it.localizedMessage}"
                         AppLog.put(msg, it)
@@ -309,5 +342,21 @@ class FileAssociationActivity : BaseComposeActivity(transparent = true) {
             }
         }
     }
+}
 
+/**
+ * 同名目标已存在时追加 ` (n)`，保留扩展名。隐藏文件名（以点开头）不加扩展名。
+ */
+internal fun uniqueFileName(name: String, exists: (String) -> Boolean): String {
+    if (!exists(name)) return name
+    val dot = name.lastIndexOf('.')
+    val hasExtension = dot > 0
+    val base = if (hasExtension) name.substring(0, dot) else name
+    val extension = if (hasExtension) name.substring(dot) else ""
+    var index = 1
+    while (true) {
+        val candidate = "$base ($index)$extension"
+        if (!exists(candidate)) return candidate
+        index++
+    }
 }

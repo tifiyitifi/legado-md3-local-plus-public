@@ -22,7 +22,7 @@ class ExampleInstrumentedTest {
         Log.d(
             "test",
             appContext.contentResolver.query(
-                Uri.parse("content://io.legado.app.api.ReaderProvider/sources/query"),
+                Uri.parse("content://${appContext.packageName}.readerProvider/bookSources/query"),
                 null,
                 null,
                 null,

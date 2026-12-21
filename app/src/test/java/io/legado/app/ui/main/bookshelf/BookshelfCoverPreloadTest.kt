@@ -1,11 +1,15 @@
 package io.legado.app.ui.main.bookshelf
 
+import io.legado.app.data.entities.BookGroup
+import io.legado.app.localplus.localshelf.LocalShelfGroup
 import io.legado.app.ui.main.bookCoverSharedElementKey
 import io.legado.app.help.coil.DefaultCoverPath
 import io.legado.app.ui.widget.components.image.cover.bookshelfCoverMemoryCacheKey
 import io.legado.app.help.coil.isDefaultCoverPath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -68,6 +72,13 @@ class BookshelfCoverPreloadTest {
             book("b", coverUrl = "https://cover", customCoverUrl = "file://custom")
                 .toCoverPreloadCandidate()?.coverPath,
         )
+    }
+
+    @Test
+    fun preload_skipsTheVirtualLocalShelfGroup() {
+        assertFalse(shouldPreloadGroup(LocalShelfGroup.Id))
+        assertTrue(shouldPreloadGroup(BookGroup.IdAll))
+        assertTrue(shouldPreloadGroup(7L))
     }
 
     @Test

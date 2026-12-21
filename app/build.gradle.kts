@@ -9,7 +9,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.room)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.google.services)
     alias(libs.plugins.baselineprofile)
 }
 
@@ -33,7 +32,6 @@ val versionProps = Properties().apply {
 val versionMajor = versionProps["VERSION_MAJOR"]?.toString()?.toInt() ?: 0
 val versionMinor = versionProps["VERSION_MINOR"]?.toString()?.toInt() ?: 0
 val versionPatch = versionProps["VERSION_PATCH"]?.toString()?.toInt() ?: 0
-val appName = "legado"
 val projectVersionName = "$versionMajor.$versionMinor.$versionPatch"
 val enableAbiSplits = providers.gradleProperty("enableAbiSplits")
     .map(String::toBoolean)
@@ -287,10 +285,6 @@ dependencies {
     implementation(libs.quick.chinese.transfer.core)
     // 书源 JS 通过 Packages.cn.hutool.* 调用，保留在 classpath（应用代码不依赖，见 AGENTS.md）
     implementation(libs.hutool.crypto)
-    //noinspection GradleDependency
-    implementation(platform(libs.firebase.bom))
-    implementation(libs.firebase.analytics)
-    implementation(libs.firebase.perf)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.palette)
     implementation(libs.androidx.biometric)
@@ -393,3 +387,6 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url", robolectricRepoUrl)
     systemProperty("robolectric.dependency.repo.id", robolectricRepoId)
 }
+
+// Local+ identity/build overlay. Keep upstream merge surface small.
+apply(from = "localplus.gradle")

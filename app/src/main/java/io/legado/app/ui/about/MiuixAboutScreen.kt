@@ -390,6 +390,10 @@ private fun AboutContent(
                         ),
                     ) {
                         ArrowPreference(
+                            title = stringResource(R.string.about_build_info),
+                            onClick = { onIntent(AboutIntent.ShowBuildInfo) },
+                        )
+                        ArrowPreference(
                             title = stringResource(R.string.check_update),
                             onClick = { onIntent(AboutIntent.CheckUpdate) },
                         )

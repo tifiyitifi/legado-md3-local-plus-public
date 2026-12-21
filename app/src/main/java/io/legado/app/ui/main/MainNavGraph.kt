@@ -46,7 +46,11 @@ import io.legado.app.domain.model.BookSearchScope
 import io.legado.app.domain.model.PlaybackCapsuleSource
 import io.legado.app.domain.model.PlaybackCapsuleState
 import io.legado.app.domain.model.settings.AppUiConfiguration
+import io.legado.app.feature.reader.core.random.RandomRoamScope
 import io.legado.app.feature.reader.platform.ReaderPerfTrace
+import io.legado.app.help.book.isAudio
+import io.legado.app.help.book.isVideo
+import io.legado.app.help.book.shouldOpenMangaReader
 import io.legado.app.model.AudioPlay
 import io.legado.app.model.Download
 import io.legado.app.model.ReadAloudSessionStore
@@ -106,6 +110,7 @@ import io.legado.app.ui.book.read.ReadBookViewModel
 import io.legado.app.ui.book.read.ReaderSessionViewModel
 import io.legado.app.ui.book.readRecord.ReadRecordOverviewRouteScreen
 import io.legado.app.ui.book.readRecord.ReadRecordRouteScreen
+import io.legado.app.ui.main.bookshelf.toLightBook
 import io.legado.app.ui.book.readaloud.ReadAloudPlayerOverlayBus
 import io.legado.app.ui.book.readaloud.cache.TtsCacheRouteScreen
 import io.legado.app.ui.book.readaloud.cast.BgmPoolRouteScreen
@@ -183,6 +188,7 @@ import io.legado.app.ui.replace.edit.ReplaceEditViewModel
 import io.legado.app.ui.rss.article.MainRouteRssSort
 import io.legado.app.ui.rss.article.RssSortRouteScreen
 import io.legado.app.ui.rss.favorites.RssFavoritesRouteScreen
+import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.RssArticle
 import io.legado.app.ui.rss.read.MainRouteRssRead
 import io.legado.app.ui.rss.read.RssReadRouteScreen
@@ -569,33 +575,17 @@ fun MainActivity.mainEntryProvider(
                 onNavigateToRoute(MainRouteBookCacheManage)
             },
             onOpenBookshelfBook = { book, sharedCoverKey ->
-                if (book.isVideo) {
-                    onNavigateToRoute(
-                        // 播放页是全屏画面，没有可共享的封面元素
-                        MainRouteVideoPlay(bookUrl = book.bookUrl)
+                onNavigateToRoute(
+                    book.toLightBook().toMainOpenRoute(showMangaUi, sharedCoverKey)
+                )
+            },
+            onOpenLocalBook = { book ->
+                onNavigateToRoute(
+                    book.toMainOpenRoute(
+                        showMangaUi = showMangaUi,
+                        roamScope = RandomRoamScope.LocalShelf,
                     )
-                } else if (book.isAudio) {
-                    onNavigateToRoute(
-                        MainRouteAudioPlay(
-                            bookUrl = book.bookUrl,
-                            sharedCoverKey = sharedCoverKey
-                        )
-                    )
-                } else if (book.shouldOpenMangaReader(showMangaUi)) {
-                    onNavigateToRoute(
-                        MainRouteReadManga(
-                            bookUrl = book.bookUrl,
-                            sharedCoverKey = sharedCoverKey
-                        )
-                    )
-                } else {
-                    onNavigateToRoute(
-                        MainRouteReadBook(
-                            bookUrl = book.bookUrl,
-                            sharedCoverKey = sharedCoverKey,
-                        )
-                    )
-                }
+                )
             },
             onNavigateToBackupSettings = {
                 onNavigateToRoute(MainRouteSettingsBackup)
@@ -862,6 +852,11 @@ fun MainActivity.mainEntryProvider(
         )
     }
 
+    entry<MainRouteLocalShelf> {
+        // 旧版本可能把独立本地书库页留在返回栈里；浏览入口已迁移到书架标签，恢复时直接退回。
+        LaunchedEffect(Unit) { onNavigateBack() }
+    }
+
     entry<MainRouteImportRemote> {
         RemoteBookRouteScreen(
             onBackClick = { onNavigateBack() }
@@ -959,6 +954,8 @@ fun MainActivity.mainEntryProvider(
                     recoveredDigest = route.recoveredDigest,
                     chapterIndex = route.chapterIndex,
                     chapterPos = route.chapterPos,
+                    landingToken = route.landingToken,
+                    roamScope = route.roamScope,
                 )
             }
             val effectsReady = remember(readBookViewModel) { CompletableDeferred<Unit>() }
@@ -1095,6 +1092,17 @@ fun MainActivity.mainEntryProvider(
                 // 阅读页里的「气泡管理」：push 设置子页，返回回到阅读界面（不要用 startActivity）
                 onOpenBubbleManage = {
                     onNavigateToRoute(MainRouteSettingsBubble)
+                },
+                onOpenReadBookAt = { bookUrl, chapterIndex, chapterPos, roamScope ->
+                    onNavigateToRoute(
+                        MainRouteReadBook(
+                            bookUrl = bookUrl,
+                            chapterIndex = chapterIndex,
+                            chapterPos = chapterPos,
+                            landingToken = System.nanoTime(),
+                            roamScope = roamScope,
+                        )
+                    )
                 },
                 onNavigateBack = {
                     MainNavigator.navigateBack(
@@ -2341,4 +2349,26 @@ private fun MainEntryNavigation.SettingsDestinationContent(
             ThemeManageRouteScreen(onBackClick = { onNavigateBack() })
         }
     }
+}
+
+/**
+ * 开书分流的唯一口径：普通书架和本地书库都必须用它，避免一边走 Nav3、一边重启 Activity。
+ *
+ * 本地漫画不受 showMangaUi 影响；在线图片书才跟随设置。
+ */
+internal fun Book.toMainOpenRoute(
+    showMangaUi: Boolean,
+    sharedCoverKey: String? = null,
+    roamScope: RandomRoamScope = RandomRoamScope.Bookshelf,
+): MainRoute = when {
+    isVideo -> MainRouteVideoPlay(bookUrl = bookUrl)
+    isAudio -> MainRouteAudioPlay(bookUrl = bookUrl, sharedCoverKey = sharedCoverKey)
+    shouldOpenMangaReader(showMangaUi) ->
+        MainRouteReadManga(bookUrl = bookUrl, sharedCoverKey = sharedCoverKey)
+
+    else -> MainRouteReadBook(
+        bookUrl = bookUrl,
+        sharedCoverKey = sharedCoverKey,
+        roamScope = roamScope,
+    )
 }

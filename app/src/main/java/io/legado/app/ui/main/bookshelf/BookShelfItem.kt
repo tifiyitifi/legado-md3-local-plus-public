@@ -4,7 +4,10 @@ import androidx.compose.runtime.Stable
 import io.legado.app.constant.BookType
 import io.legado.app.data.entities.Book
 import io.legado.app.domain.model.PrivateAccessState
+import io.legado.app.help.book.BookLocation
+import io.legado.app.help.book.localLocationCandidate
 import io.legado.app.help.book.shouldOpenMangaReader
+import io.legado.app.utils.SearchTokens
 import io.legado.app.utils.splitNotBlank
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
@@ -108,13 +111,67 @@ fun BookUiItem.isLocked(access: PrivateAccessState, verifyOnOpenBook: Boolean): 
 data class BookUiItem(
     val book: BookShelfItem,
     val displayTags: ImmutableList<String>,
-    val isPrivate: Boolean = false
+    val isPrivate: Boolean = false,
+    /**
+     * 本地书的位置提示；是否为空、是否真的区分同名书都由
+     * [io.legado.app.help.book.BookLocation] 决定。
+     *
+     * 放在 UI item 而不是 [BookShelfItem]：后者是 Room 投影，路径由 bookUrl 推导，
+     * 不该落库，也不该让每个查询都带一个恒为空的列。
+     */
+    val pathHint: BookLocation.Hint? = null
 ) {
-    fun matches(key: String): Boolean {
-        return book.name.contains(key, true) ||
-                book.author.contains(key, true) ||
-                book.originName.contains(key, true) ||
-                displayTags.any { it.contains(key, true) }
+    fun matches(key: String): Boolean = matches(SearchTokens.of(key))
+
+    /** 每个关键词至少命中书名/作者/来源/标签/位置之一；空关键词不参与过滤。 */
+    fun matches(tokens: List<String>): Boolean = tokens.all { token ->
+        book.name.contains(token, true) ||
+                book.author.contains(token, true) ||
+                book.originName.contains(token, true) ||
+                pathHint?.text?.contains(token, true) == true ||
+                displayTags.any { it.contains(token, true) }
+    }
+}
+
+/**
+ * 给本地书补上位置提示。
+ *
+ * 策略由 [mode] 决定（见 [BookLocation.hintsDetailed]）：默认每本书都有父目录基线，
+ * 同名冲突时自动加深；关闭时原样返回。在线书与 WebDAV 书不参与：前者没有本地路径，
+ * 后者的 bookUrl 是远端 URL，拼出来的"目录"对用户没有意义。
+ */
+internal fun List<BookUiItem>.withPathHints(
+    mode: BookLocation.LocationHintMode,
+): List<BookUiItem> {
+    if (mode == BookLocation.LocationHintMode.Off || isEmpty()) return this
+    val candidates = mapNotNull { item ->
+        val book = item.book
+        localLocationCandidate(
+            title = book.name,
+            author = book.author,
+            bookUrl = book.bookUrl,
+            origin = book.origin,
+            isLocal = book.isLocal,
+        )
+    }
+    if (candidates.isEmpty()) return this
+    val hints = BookLocation.hintsDetailed(candidates, mode)
+    if (hints.isEmpty()) return this
+    return map { item ->
+        hints[item.book.bookUrl]?.let { item.copy(pathHint = it) } ?: item
+    }
+}
+
+/**
+ * 搜索态来源标签：只有所有关键词都命中来源名时才展示，
+ * 避免多关键词搜索里某个词碰巧命中来源就误报来源标签。
+ */
+internal fun searchMatchedSourceLabel(searchKey: String, originName: String): String? {
+    val tokens = SearchTokens.of(searchKey)
+    return originName.takeIf {
+        tokens.isNotEmpty() && tokens.all { token ->
+            originName.contains(token, ignoreCase = true)
+        }
     }
 }
 

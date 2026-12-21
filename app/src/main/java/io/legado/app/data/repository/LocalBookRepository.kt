@@ -7,8 +7,8 @@ import io.legado.app.model.localBook.LocalBook
 class LocalBookRepository(
     private val bookDao: BookDao
 ) : LocalBookGateway {
-    override suspend fun deleteBook(bookUrl: String, deleteOriginal: Boolean) {
-        val book = bookDao.getBook(bookUrl) ?: return
-        LocalBook.deleteBook(book, deleteOriginal)
+    override suspend fun deleteBook(bookUrl: String, deleteOriginal: Boolean): Boolean {
+        val book = bookDao.getBook(bookUrl) ?: return true
+        return LocalBook.deleteBook(book, deleteOriginal)
     }
 }

@@ -138,6 +138,9 @@ private fun ReadConfigIntent.toSettingsTransform(): (ReadSettings) -> ReadSettin
     is ReadConfigIntent.AutoSuggestDayNightChanged -> { settings -> settings.copy(autoSuggestDayNight = value) }
     is ReadConfigIntent.ReadingAnchorChanged -> { settings -> settings.copy(readingAnchorEnabled = value) }
     is ReadConfigIntent.ReadAloudDetachReminderChanged -> { settings -> settings.copy(readAloudDetachReminderEnabled = value) }
+    is ReadConfigIntent.RandomRoamHistoryLimitChanged -> {
+        settings -> settings.copy(randomRoamHistoryLimit = value.coerceIn(10, 300))
+    }
     is ReadConfigIntent.SelectTextChanged -> { settings -> settings.copy(selectText = value) }
     is ReadConfigIntent.NoAnimScrollPageChanged -> { settings -> settings.copy(noAnimScrollPage = value) }
     is ReadConfigIntent.ClickImgWayChanged -> { settings -> settings.copy(clickImgWay = value) }
@@ -209,6 +212,7 @@ private fun ReadSettings.toUiState(
         autoSuggestDayNight = autoSuggestDayNight,
         readingAnchorEnabled = readingAnchorEnabled,
         readAloudDetachReminderEnabled = readAloudDetachReminderEnabled,
+        randomRoamHistoryLimit = randomRoamHistoryLimit,
         selectText = selectText,
         noAnimScrollPage = noAnimScrollPage,
         clickImgWay = clickImgWay,

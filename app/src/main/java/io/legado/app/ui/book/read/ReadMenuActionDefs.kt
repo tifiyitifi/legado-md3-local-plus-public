@@ -9,8 +9,11 @@ import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkRemove
 import androidx.compose.material.icons.filled.Brightness6
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Comment
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -112,6 +115,7 @@ internal fun isReadMenuActionApplicable(id: String, state: ReadBookUiState): Boo
     "edit_source", "disable_source" -> !state.isLocalBook
     "toc_rule" -> state.isLocalBook && state.isLocalTxt
     "charset" -> state.isLocalBook
+    "remove_from_shelf" -> state.inBookshelf
     else -> true
 }
 
@@ -286,6 +290,26 @@ internal fun readMenuButtonInfos(context: Context): List<ReadMenuButtonInfo> = l
         context.getString(R.string.ai_cast_roles),
     ),
     ReadMenuButtonInfo(
+        "random_roam",
+        Icons.Default.Casino,
+        context.getString(R.string.random_roam),
+    ),
+    ReadMenuButtonInfo(
+        "book_manage",
+        Icons.Default.DeleteForever,
+        context.getString(R.string.read_menu_book_manage),
+    ),
+    ReadMenuButtonInfo(
+        "remove_from_shelf",
+        Icons.Default.BookmarkRemove,
+        context.getString(R.string.read_menu_remove_from_shelf),
+    ),
+    ReadMenuButtonInfo(
+        "delete_book",
+        Icons.Default.DeleteForever,
+        context.getString(R.string.read_menu_delete_book),
+    ),
+    ReadMenuButtonInfo(
         "more_actions",
         Icons.Default.MoreVert,
         context.getString(R.string.more_actions),
@@ -400,6 +424,7 @@ internal fun buildReadMenuActionDefs(
             isActive = isActive,
             onClick = onClick,
             onLongClick = onLongClick,
+            applicable = isReadMenuActionApplicable(info.id, state),
         )
     }
     return listOf(
@@ -498,6 +523,19 @@ internal fun buildReadMenuActionDefs(
         },
         def("ai_cast") {
             onIntent(ReadBookIntent.OpenAiCastDialog)
+        },
+        def("random_roam") {
+            onIntent(ReadBookIntent.RandomJump(RandomJumpTarget.RoamOpen))
+            onIntent(ReadBookIntent.HideMenu)
+        },
+        def("book_manage") {
+            onIntent(ReadBookIntent.RequestBookManage)
+        },
+        def("remove_from_shelf") {
+            onIntent(ReadBookIntent.RequestRemoveFromShelf)
+        },
+        def("delete_book") {
+            onIntent(ReadBookIntent.RequestDeleteBook)
         },
         def("more_actions") {
             onIntent(ReadBookIntent.ShowSheet(ReadBookSheet.MoreActions))

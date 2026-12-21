@@ -1,6 +1,7 @@
 package io.legado.app.ui.book.info
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -96,6 +97,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -1321,6 +1324,8 @@ private fun BookInfoHeader(
 ) {
     val coverDescription = stringResource(R.string.a11y_book_cover_actions, book.name)
     val hiddenDescription = stringResource(R.string.private_hidden_label)
+    val clipboardManager = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     val coverPath = if (usesDefaultCover) null else book.coverPath
     // “限制封面比例”设置开启（默认）时固定 5:7，与旧版一致；关闭后按原图比例自适应
     val allowCoverRatioAdapt =
@@ -1515,6 +1520,24 @@ private fun BookInfoHeader(
                             color = LegadoTheme.colorScheme.primary,
                             modifier = Modifier.clickable(onClick = onOriginClick)
                         )
+                        book.locationPath?.takeIf { it.isNotBlank() }?.let { path ->
+                            // 同名本地书只能靠完整路径区分：这里给出全路径，点击可复制。
+                            AnimatedTextLine(
+                                text = path,
+                                style = LegadoTheme.typography.labelSmall,
+                                color = LegadoTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                modifier = Modifier.clickable(
+                                    onClickLabel = stringResource(R.string.copy_text),
+                                ) {
+                                    clipboardScope.launch {
+                                        clipboardManager.setClipEntry(
+                                            ClipEntry(ClipData.newPlainText("path", path))
+                                        )
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -2102,7 +2125,7 @@ private fun buildBookInfoWebIntroClient(
         val url = request?.url ?: return super.shouldOverrideUrlLoading(view, request)
         return when (url.scheme) {
             "http", "https" -> false
-            "legado", "yuedu" -> {
+            "legadolp", "legado", "yuedu" -> {
                 context.startActivity(
                     Intent(context, OnLineImportActivity::class.java).apply {
                         data = url

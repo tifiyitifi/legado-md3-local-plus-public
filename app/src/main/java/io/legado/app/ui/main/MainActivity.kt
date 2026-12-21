@@ -80,6 +80,8 @@ import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.PlaybackCapsuleGateway
 import io.legado.app.domain.model.PlaybackCapsuleSource
 import io.legado.app.domain.model.PlaybackCapsuleState
+import io.legado.app.feature.reader.core.random.RandomRoamScope
+import io.legado.app.feature.reader.core.random.RandomRoamScopeCodec
 import io.legado.app.help.LocalNetworkAccess
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.config.LocalConfig
@@ -87,6 +89,7 @@ import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.http.LocalNetworkBlockedNotifier
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.update.AppUpdateGitHub
+import io.legado.app.help.update.AppUpdateLocalPlus
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.model.AudioPlay
 import io.legado.app.model.VideoPlay
@@ -164,6 +167,9 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
         private const val KEY_RESTORE_READ_ALOUD = "restoreReadAloud"
         private const val KEY_RESTORE_READ_IN_BOOKSHELF = "restoreReadInBookshelf"
         private const val KEY_RESTORE_READ_CHAPTER_CHANGED = "restoreReadChapterChanged"
+        private const val KEY_RESTORE_READ_CHAPTER_INDEX = "restoreReadChapterIndex"
+        private const val KEY_RESTORE_READ_CHAPTER_POS = "restoreReadChapterPos"
+        private const val KEY_RESTORE_READ_ROAM_SCOPE = "restoreReadRoamScope"
 
         /** 播放页收起后等待的时长：期间若重新展开（听书 ⇄ 朗读切换）就不还原本地系统栏状态。 */
         private const val SYSTEM_BARS_RESTORE_DELAY_MILLIS = 200L
@@ -1168,7 +1174,7 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
      */
     private suspend fun checkUpdateOnStart() {
         val updateInfo = try {
-            AppUpdateGitHub.checkNow()
+            AppUpdateLocalPlus.checkNow()
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -1255,16 +1261,25 @@ open class MainActivity : BaseComposeActivity(), AudioPlay.CallBack {
             outState.putBoolean(KEY_RESTORE_READ_ALOUD, readRoute.readAloud)
             outState.putBoolean(KEY_RESTORE_READ_IN_BOOKSHELF, readRoute.inBookshelf)
             outState.putBoolean(KEY_RESTORE_READ_CHAPTER_CHANGED, readRoute.chapterChanged)
+            outState.putInt(KEY_RESTORE_READ_CHAPTER_INDEX, readRoute.chapterIndex)
+            outState.putInt(KEY_RESTORE_READ_CHAPTER_POS, readRoute.chapterPos)
+            outState.putString(KEY_RESTORE_READ_ROAM_SCOPE, RandomRoamScopeCodec.encode(readRoute.roamScope))
         }
     }
 
     private fun Bundle.restoreReadBookRoute(): MainRouteReadBook? {
         if (!getBoolean(KEY_RESTORE_READ_ROUTE, false)) return null
+        // 落点已在进程死亡前消费并写入阅读进度；恢复时不能再次应用旧落点，
+        // 否则会覆盖用户之后翻到的位置。
         return MainRouteReadBook(
             bookUrl = getString(KEY_RESTORE_READ_BOOK_URL),
             readAloud = getBoolean(KEY_RESTORE_READ_ALOUD, false),
             inBookshelf = getBoolean(KEY_RESTORE_READ_IN_BOOKSHELF, true),
             chapterChanged = getBoolean(KEY_RESTORE_READ_CHAPTER_CHANGED, false),
+            chapterIndex = -1,
+            chapterPos = -1,
+            roamScope = RandomRoamScopeCodec.decode(getString(KEY_RESTORE_READ_ROAM_SCOPE))
+                ?: RandomRoamScope.Bookshelf,
         )
     }
 

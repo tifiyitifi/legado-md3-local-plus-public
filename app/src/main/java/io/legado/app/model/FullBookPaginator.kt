@@ -42,7 +42,7 @@ object FullBookPaginator {
         activeLayoutGeneration = -1L
     }
 
-    fun isNeeded(): Boolean = hasActiveFullBookPageTip(
+    fun isNeeded(): Boolean = ReadBookConfig.wholeBookProgressEnabled || hasActiveFullBookPageTip(
         selections = listOf(
             FullBookPageTipSelection(
                 ReadBookConfig.tipHeaderLeft,

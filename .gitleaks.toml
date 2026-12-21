@@ -1,0 +1,16 @@
+title = "Legado MD3 Local+ secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local+ gate sources and the intentionally public debug keystore"
+paths = [
+  '''^scripts/privacy-gate\.ps1$''',
+  '''^scripts/privacy-gate\.sh$''',
+  '''^scripts/privacy-gate-selftest\.ps1$''',
+  '''^scripts/privacy-gate-selftest\.sh$''',
+  '''^scripts/privacy-gate-allow-list\.txt$''',
+  '''^\.gitleaks\.toml$''',
+  '''^keystore/debug\.keystore$'''
+]

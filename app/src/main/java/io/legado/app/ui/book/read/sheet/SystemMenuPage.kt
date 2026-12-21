@@ -46,6 +46,8 @@ import io.legado.app.ui.book.read.ReadBookButtonConfigItem
 import io.legado.app.ui.book.read.ReadBookIntent
 import io.legado.app.ui.book.read.ReadBookSheet
 import io.legado.app.ui.book.read.ReadBookStyleConfig
+import io.legado.app.ui.book.read.ChapterNavPlacement
+import io.legado.app.ui.book.read.SavedBottomBarPreset
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.SectionTitle
 import io.legado.app.ui.widget.components.dialog.ColorPickerSheet
@@ -83,6 +85,9 @@ internal fun SystemMenuPage(
     styleConfig: ReadBookStyleConfig,
     customIcons: Map<String, String>,
     bottomBarButtons: List<ReadBookButtonConfigItem>,
+    chapterNav: ChapterNavPlacement,
+    progressSlotIds: List<String>,
+    bottomBarPresets: List<SavedBottomBarPreset>,
     modifier: Modifier = Modifier,
     onIntent: (ReadBookIntent) -> Unit,
 ) {
@@ -211,10 +216,13 @@ internal fun SystemMenuPage(
         },
     )
 
-    BottomBarIconSheet(
+    BottomBarConfigSheet(
         show = showIconSheet,
         items = bottomBarButtons,
         customIcons = customIcons,
+        chapterNav = chapterNav,
+        progressSlotIds = progressSlotIds,
+        presets = bottomBarPresets,
         onDismissRequest = { showIconSheet = false },
         onIntent = onIntent,
     )

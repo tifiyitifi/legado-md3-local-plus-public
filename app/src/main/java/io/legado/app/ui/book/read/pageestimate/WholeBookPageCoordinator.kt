@@ -241,6 +241,26 @@ class WholeBookPageCoordinator(
             pageIndex?.getState(chapterIndex, localPageIndex)
         }
 
+    /** 整书页码反查；估算未就绪时返回 null。 */
+    fun locate(wholePageIndex: Int): WholeBookPageLocation? =
+        synchronized(lock) {
+            val index = pageIndex ?: return@synchronized null
+            val estimate = activeEstimate ?: return@synchronized index.locate(wholePageIndex)
+            val location = index.locate(wholePageIndex) ?: return@synchronized null
+            location.copy(
+                chapterContentLength = estimate.chapters
+                    .getOrNull(location.chapterIndex)
+                    ?.contentLength
+                    ?.takeIf { it > 0 },
+            )
+        }
+
+    /** 全书进度条提交用的可跳区间；估算未就绪时返回 null。 */
+    fun locateInterval(wholePageIndex: Int): WholeBookPageInterval? =
+        synchronized(lock) {
+            pageIndex?.locateInterval(wholePageIndex)
+        }
+
     fun hasEstimate(): Boolean = synchronized(lock) {
         pageIndex?.isInitialized == true || estimateJob?.isActive == true
     }

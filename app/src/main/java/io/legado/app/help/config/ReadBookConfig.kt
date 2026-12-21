@@ -118,6 +118,9 @@ object ReadBookConfig {
     val readMenuTextColorNight get() = readSettings.readMenuTextColorNight
     val showTitleBarIcons get() = readSettings.showTitleBarIcons
     val readSliderMode get() = readSettings.readSliderMode
+
+    /** 全书进度条需要整书页码估算，判定收在这里，免得调用方散落字符串比较。 */
+    val wholeBookProgressEnabled get() = readSettings.progressBarBehavior == "book"
     val showBrightnessView get() = readSettings.showBrightnessView
     val brightnessVwPos get() = readSettings.brightnessVwPos
     val readBrightness get() = readSettings.readBrightness
@@ -589,7 +592,7 @@ object ReadBookConfig {
         private val textAccentColor: String = "#834E00",//白天强调文字颜色
         private val textAccentColorNight: String = "#FE4D55",//夜间强调文字颜色
         private val textAccentColorEInk: String = "#000000",
-        private val pageAnim: Int = 0,//翻页动画
+        private val pageAnim: Int = PageAnim.noAnim,//翻页动画（新配置默认无动画）
         private val pageAnimEInk: Int = 4,
         // 翻页动画速度挡位 0:极速(240ms) 1:快速(300ms) 2:适中(360ms,默认) 3:优雅(540ms)。
         // 只改翻页动画的折算基准时长，不参与排版。

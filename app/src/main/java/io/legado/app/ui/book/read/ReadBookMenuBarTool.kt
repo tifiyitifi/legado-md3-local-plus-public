@@ -364,6 +364,7 @@ internal fun ToolButtonItem(
     labelColor: Color,
     onIntent: (ReadBookIntent) -> Unit,
     modifier: Modifier = Modifier,
+    showText: Boolean = true,
 ) {
     val badgeCount = when (button.id) {
         "replace_badge" -> state.effectiveReplaceCount
@@ -403,7 +404,7 @@ internal fun ToolButtonItem(
                 onIntent = onIntent,
             )
         }
-        if (state.menuConfig.readMenuIconShowText) {
+        if (showText && state.menuConfig.readMenuIconShowText) {
             Spacer(Modifier.height(2.dp))
             AppText(
                 text = button.description,
@@ -490,22 +491,89 @@ internal fun loadToolButtons(
         eyeProtectionActive = eyeProtectionEnabled,
         onIntent = onIntent,
     )
-    return state.menuConfig.bottomBarButtons
-        .asSequence()
-        .filter { it.enabled }
-        .mapNotNull { defs[it.id] }
-        .filter { it.applicable }
-        .map { def ->
+    fun ReadMenuActionDef.asToolButtonDef(customIconPath: String? = null) = ToolButtonDef(
+        id = id,
+        icon = icon,
+        description = label,
+        customIconPath = customIconPath,
+        isActive = isActive,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        longPressMenu = longPressMenu,
+    )
+
+    // 进度条隐藏时，停靠在它右侧的按钮退回图标行末尾，设置入口不会凭空消失
+    val dockedIds = if (state.menuConfig.readSliderMode == "1") {
+        state.menuConfig.progressBarButtons
+    } else {
+        emptyList()
+    }
+    val buttons = buildList {
+        addAll(
+            state.menuConfig.bottomBarButtons
+                .asSequence()
+                .filter { it.enabled }
+                .filterNot { it.id in ChapterNavButtonIds }
+                .mapNotNull { defs[it.id] }
+                .filter { it.applicable }
+                .map { it.asToolButtonDef(customIcons[it.id]) }
+        )
+        addAll(
+            dockedIds.asSequence()
+                .mapNotNull { defs[it] }
+                .filter { it.applicable }
+                .map { it.asToolButtonDef(customIcons[it.id]) }
+        )
+    }
+    if (state.menuConfig.chapterNav != ChapterNavPlacement.Catalog) return buttons
+    // 「目录两侧」：箭头是布局的一部分，插在目录按钮前后，不占配置位。
+    // 目录不在这一行时返回原清单，渲染层会退回行末箭头，保证仍能翻章。
+    val catalogIndex = buttons.indexOfFirst { it.id == "catalog" }
+    if (catalogIndex < 0) return buttons
+    val prev = defs["prev_chapter"]?.asToolButtonDef()
+    val next = defs["next_chapter"]?.asToolButtonDef()
+    return buildList {
+        addAll(buttons.take(catalogIndex))
+        prev?.let(::add)
+        add(buttons[catalogIndex])
+        next?.let(::add)
+        addAll(buttons.drop(catalogIndex + 1))
+    }
+}
+
+/**
+ * 停靠在进度条右侧的按钮（目前只支持「设置」）。
+ *
+ * 它们不占图标行的位置，定义仍复用 [buildAllReadMenuActionDefs]，
+ * 所以适用性判断、自定义图标和长按菜单都和图标行完全一致。
+ */
+internal fun loadProgressSlotButtons(
+    context: Context,
+    state: ReadBookUiState,
+    eyeProtectionEnabled: Boolean,
+    onIntent: (ReadBookIntent) -> Unit,
+): List<ToolButtonDef> {
+    val ids = state.menuConfig.progressBarButtons
+    if (ids.isEmpty() || state.menuConfig.readSliderMode == "1") return emptyList()
+    val customIcons = state.menuConfig.readMenuCustomIcons
+    val defs = buildAllReadMenuActionDefs(
+        context = context,
+        state = state,
+        eyeProtectionActive = eyeProtectionEnabled,
+        onIntent = onIntent,
+    )
+    return ids.mapNotNull { id ->
+        defs[id]?.takeIf { it.applicable }?.let { def ->
             ToolButtonDef(
                 id = def.id,
                 icon = def.icon,
                 description = def.label,
-                customIconPath = customIcons[def.id],
+                customIconPath = customIcons[id],
                 isActive = def.isActive,
                 onClick = def.onClick,
                 onLongClick = def.onLongClick,
                 longPressMenu = def.longPressMenu,
             )
         }
-        .toList()
+    }
 }

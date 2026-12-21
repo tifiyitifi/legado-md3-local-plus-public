@@ -93,6 +93,45 @@ class BreezeCloudTtsProviderTest {
     }
 
     @Test
+    fun `drops dangling alias separators from voice ids`() {
+        listOf("voc_abc=", "=voc_abc", ":voc_abc", "voc_abc:").forEach { raw ->
+            assertEquals(raw, "voc_abc", BreezeCloudTtsOptions.parseVoiceEntriesText(raw).single().id)
+        }
+    }
+
+    @Test
+    fun `saving a new engine preserves custom voices written only in options json`() {
+        val raw = """{"custom_voices":[{"id":"voc_keep","name":"Keep"}]}"""
+
+        val preserved = BreezeCloudTtsOptions.resolveEngineOptions(
+            optionsJson = raw,
+            customVoicesText = "",
+            hadEditorCustomVoices = false,
+        )
+        assertEquals(
+            listOf(BreezeCustomVoiceEntry("voc_keep", "Keep")),
+            BreezeCloudTtsOptions.parseCustomVoices(preserved),
+        )
+
+        val cleared = BreezeCloudTtsOptions.resolveEngineOptions(
+            optionsJson = raw,
+            customVoicesText = "",
+            hadEditorCustomVoices = true,
+        )
+        assertTrue(BreezeCloudTtsOptions.parseCustomVoices(cleared).isEmpty())
+
+        val added = BreezeCloudTtsOptions.resolveEngineOptions(
+            optionsJson = "{}",
+            customVoicesText = "旁白=voc_a",
+            hadEditorCustomVoices = false,
+        )
+        assertEquals(
+            listOf(BreezeCustomVoiceEntry("voc_a", "旁白")),
+            BreezeCloudTtsOptions.parseCustomVoices(added),
+        )
+    }
+
+    @Test
     fun `rejects overlong opus and flac before HTTP`() {
         server.createContext("/v1/text-to-speech/") { exchange ->
             record(exchange)

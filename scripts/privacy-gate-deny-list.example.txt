@@ -1,0 +1,11 @@
+# Local+ privacy deny list (machine-specific, gitignored)
+# Add one real term per line. Lines beginning with # are comments.
+# Never commit this file. The installer extends it automatically.
+#
+# A term wrapped in path separators matches one path segment only, so it does
+# not hit a longer identifier:
+#   \private-folder\
+#   /private-folder/
+#
+# Do not add a public repository owner or public project URL here; use
+# scripts/privacy-gate-allow-list.txt with an exact path and literal instead.

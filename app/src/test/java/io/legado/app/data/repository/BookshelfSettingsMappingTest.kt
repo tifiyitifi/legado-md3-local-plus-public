@@ -27,8 +27,8 @@ class BookshelfSettingsMappingTest {
     }
 
     @Test
-    fun `Bookshelf 55 键写读映射逐字段对应`() {
-        assertEquals(55, BookshelfSettings().toPrefMap().size)
+    fun `Bookshelf 57 键写读映射逐字段对应`() {
+        assertEquals(57, BookshelfSettings().toPrefMap().size)
         bookshelfMappingSamples().forEach { expected ->
             assertEquals(expected.expectedPrefMap(), expected.toPrefMap())
             assertEquals(
@@ -175,6 +175,8 @@ private fun bookshelfMappingSamples(): List<BookshelfSettings> {
         bookshelfGridFixedCoverWidth = false,
         bookshelfGridImmersive = false,
         bookshelfSearchActionDirectToSearch = false,
+        bookshelfLocationHintMode = 126,
+        localShelfDateFormat = "yyyy-MM-dd",
         autoRefreshBook = false,
         saveTabPosition = 987654321L,
     )
@@ -209,6 +211,8 @@ private fun bookshelfMappingSamples(): List<BookshelfSettings> {
         base.copy(bookshelfGridFixedCoverWidth = true),
         base.copy(bookshelfGridImmersive = true),
         base.copy(bookshelfSearchActionDirectToSearch = true),
+        base.copy(bookshelfLocationHintMode = 127),
+        base.copy(localShelfDateFormat = "MM-dd"),
         base.copy(autoRefreshBook = true),
     )
 }
@@ -267,6 +271,8 @@ private fun BookshelfSettings.expectedPrefMap(): Map<String, Any?> = mapOf(
     PreferKey.bookshelfGridFixedCoverWidth to bookshelfGridFixedCoverWidth,
     PreferKey.bookshelfGridImmersive to bookshelfGridImmersive,
     PreferKey.bookshelfSearchActionDirectToSearch to bookshelfSearchActionDirectToSearch,
+    PreferKey.bookshelfLocationHintMode to bookshelfLocationHintMode,
+    PreferKey.localShelfDateFormat to localShelfDateFormat,
     PreferKey.autoRefresh to autoRefreshBook,
     PreferKey.bookshelfSelectedGroupId to saveTabPosition,
 )

@@ -19,6 +19,9 @@ jobs:
   # 按变体分组：core / comic 各跑一个 runner，避免同一 runner 上两个变体的 Kotlin 编译
   # 互相争内存（OutOfMemoryError: Java heap space）。
   verify:
+    # Fork release CI runs on both private and public repositories; keep the
+    # upstream full verification on upstream/private repositories only.
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' || github.event.repository.private == true }}
     strategy:
       fail-fast: false
       matrix:
@@ -37,6 +40,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
+          fetch-depth: 0
           submodules: true
 
       - name: Set up JDK 21
@@ -69,6 +73,7 @@ jobs:
             testApp${{ matrix.product }}DebugUnitTest \
             lintApp${{ matrix.product }}Debug \
             verifyConfigArchitecture \
+            verifyLocalPlusCoverage \
             assembleApp${{ matrix.product }}Debug \
             compileApp${{ matrix.product }}DebugAndroidTestKotlin \
             --continue \

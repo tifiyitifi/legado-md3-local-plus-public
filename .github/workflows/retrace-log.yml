@@ -30,6 +30,7 @@ jobs:
   retrace:
     name: Retrace Log
     runs-on: ubuntu-latest
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' }}
 
     steps:
 

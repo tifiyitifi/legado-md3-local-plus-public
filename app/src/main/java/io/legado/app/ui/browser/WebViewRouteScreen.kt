@@ -213,7 +213,7 @@ fun WebViewRouteScreen(
                                 private fun handleUrl(uri: Uri): Boolean {
                                     return when (uri.scheme) {
                                         "http", "https" -> false
-                                        "legado", "yuedu" -> {
+                                        "legadolp", "legado", "yuedu" -> {
                                             val importUrl = uri.getQueryParameter("src")
                                             val isBookSourceImport = uri.path == "/bookSource" ||
                                                     (uri.path == "/importonline" &&

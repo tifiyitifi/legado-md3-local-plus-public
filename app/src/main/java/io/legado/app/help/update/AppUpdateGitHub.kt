@@ -6,6 +6,7 @@ import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.http.okHttpClient
 import io.legado.app.help.http.text
+import io.legado.app.localplus.UpdatePolicy
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
 import io.legado.app.utils.fromJsonObject
@@ -167,6 +168,7 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
     }
 
     suspend fun getReleaseByTag(tag: String): AppUpdate.UpdateInfo? {
+        UpdatePolicy.ensureDisabled()
         val manifestRelease = findManifestRelease(tag)
         val release = manifestRelease?.release
             ?: (if (endpoint.usesGitHubApi) getApiReleaseByTag(tag) else null)
@@ -235,6 +237,7 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
      * 避免 [Coroutine] 回调在协程过快完成时被跳过的老问题。
      */
     suspend fun checkNow(): AppUpdate.UpdateInfo = try {
+        UpdatePolicy.ensureDisabled()
         withTimeout(checkTimeoutMillis) { resolveLatest() }
     } catch (_: TimeoutCancellationException) {
         // 超时本身也是 CancellationException，直接外抛会连带取消调用方的启动协程。

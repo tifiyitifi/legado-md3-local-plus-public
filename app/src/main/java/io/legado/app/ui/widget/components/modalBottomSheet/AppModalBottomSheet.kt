@@ -719,11 +719,13 @@ private fun CouiAppModalBottomSheet(
         trailingButton = if (libraryToolbar) endSheetAction?.toCouiSheetButton() else null,
     ) {
         if (hasHeader && !libraryToolbar) {
-            CouiSheetHeader(
-                title = sheetTitle,
-                startAction = startSlot,
-                endAction = endSlot,
-            )
+            ProvideAppDensity {
+                CouiSheetHeader(
+                    title = sheetTitle,
+                    startAction = startSlot,
+                    endAction = endSlot,
+                )
+            }
         }
         ProvideAppDensity {
             ProvideAppContentColor(LegadoTheme.colorScheme.onSurface) {

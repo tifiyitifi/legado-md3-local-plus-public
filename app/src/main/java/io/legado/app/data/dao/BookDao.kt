@@ -786,8 +786,12 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE `name` in (:names)")
     fun findByName(vararg names: String): List<Book>
 
+    /**
+     * 按文件名取全部候选：同名文件可能在不同目录各有一本。
+     * 调用方必须自行处理歧义，不能用「第一条」当唯一命中。
+     */
     @Query("select * from books where originName = :fileName")
-    fun getBookByFileName(fileName: String): Book?
+    fun getBooksByFileName(fileName: String): List<Book>
 
     @Query("SELECT * FROM books WHERE bookUrl = :bookUrl")
     fun getBook(bookUrl: String): Book?
@@ -830,6 +834,25 @@ interface BookDao {
         """
     )
     fun getShelfBookSummaries(): List<ShelfBookSummary>
+
+    /**
+     * 阅读器「书架随机」候选：只取书架上、公开分组、文本类型且非图片/音频/视频的书。
+     *
+     * 本地漫画在文本阅读器里不可读，也会在 Repository 侧按 `isLocalManga` 再滤一次；
+     * 私有分组不参与随机，避免绕过 `PrivateReadGate`。
+     */
+    @Query(
+        """
+        SELECT * FROM books
+        WHERE type & ${BookType.text} > 0
+          AND type & ${BookType.notShelf} = 0
+          AND type & ${BookType.image} = 0
+          AND type & ${BookType.audio} = 0
+          AND type & ${BookType.video} = 0
+          AND $PUBLIC_BOOK_FILTER
+        """
+    )
+    suspend fun getReadableShelfBooks(): List<Book>
 
     /**
      * books 表的轻量失效信号（含未上架的书）。

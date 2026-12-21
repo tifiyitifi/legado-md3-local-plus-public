@@ -41,6 +41,9 @@ import io.legado.app.help.book.isLocalModified
 import io.legado.app.help.book.isLocalTxt
 import io.legado.app.help.book.isMarkdown
 import io.legado.app.help.book.isPdf
+import io.legado.app.help.book.isSameNameAuthor
+import io.legado.app.help.book.offsetContentLength
+import io.legado.app.help.book.parseContentLength
 import io.legado.app.help.book.readSimulating
 import io.legado.app.help.book.simulatedTotalChapterNum
 import io.legado.app.help.book.update
@@ -74,6 +77,8 @@ import io.legado.app.ui.book.read.pageestimate.PageEstimateConfig
 import io.legado.app.ui.book.read.pageestimate.PageEstimateMetrics
 import io.legado.app.ui.book.read.pageestimate.RoomExactChapterPageCountStore
 import io.legado.app.ui.book.read.pageestimate.WholeBookPageCoordinator
+import io.legado.app.ui.book.read.pageestimate.WholeBookPageInterval
+import io.legado.app.ui.book.read.pageestimate.WholeBookPageLocation
 import io.legado.app.ui.book.read.pageestimate.WholeBookPageState
 import io.legado.app.utils.HtmlFormatter
 import io.legado.app.utils.StringUtils
@@ -105,6 +110,7 @@ import org.koin.core.component.inject
 import splitties.init.appCtx
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 
 /**
@@ -169,14 +175,31 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
         private set
     var isLocalBook = true
     var chapterChanged = false
+    private var lastAppliedLandingToken = 0L
     @Volatile
     var readerChapterInputWindow = ReaderChapterInputWindow()
         private set
     @Volatile
     private var readerPaginationSnapshots = emptyMap<Int, ReaderChapterPaginationSnapshot>()
+    /**
+     * 渲染层控制器已排好的章节页数。
+     *
+     * 分页快照只在整章提交后发布，切章/重排/清空快照时可能暂时为空；浮窗页信息需要
+     * 先回退到这份控制器页数，不能显示 0 / 0 或上一章页码。
+     */
+    @Volatile
+    private var directReaderChapterPageCounts = emptyMap<Int, Int>()
     @Volatile
     private var readerPaginationEnvironment: ReaderPaginationEnvironment? = null
     val paginationEnvironment: ReaderPaginationEnvironment? get() = readerPaginationEnvironment
+
+    /** 返回 true 表示这次开书应消费显式落点；同一 token 只消费一次。 */
+    @Synchronized
+    fun shouldApplyLanding(token: Long): Boolean {
+        if (!ReadLandingGate.shouldApply(token, lastAppliedLandingToken)) return false
+        lastAppliedLandingToken = token
+        return true
+    }
 
     /** Only the playing book may drive/highlight this reader. */
     val isCurrentBookReadAloud: Boolean
@@ -242,10 +265,14 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
             LocalPageEstimateMetrics.record(metric)
             AppLog.putDebug("PageEstimate $metric")
         },
+        onStateChanged = ::notifyWholeBookPageStateChanged,
     )
     //占位
     private var currentReadLength: Long = 10L
     private const val AUTO_SAVE_INTERVAL = 120 * 1000L
+
+    /** 整书页码估算/校正的 UI 通知门限：本地书整书分页会逐章校正，不能每章都推一次。 */
+    private const val WHOLE_BOOK_PAGE_NOTIFY_INTERVAL_MS = 500L
 
     private const val MIN_READ_DURATION = 10 * 1000L
 
@@ -469,7 +496,7 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
         )
         val bookUrl = book.bookUrl
         val showChapterTitle = ReadBookConfig.titleMode != 2
-        val wholeBookAverageChapterLength = book.wordCount.toContentLength()
+        val wholeBookAverageChapterLength = book.wordCount.parseContentLength()
             ?.div(chapterSize.coerceAtLeast(1))
         val layoutGeneration = wholeBookPageCoordinator.requestEstimate(
             config = config,
@@ -492,7 +519,7 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
                     contentLength = if (chapter.isVolume) {
                         0
                     } else {
-                        chapter.wordCount.toContentLength()
+                        chapter.wordCount.parseContentLength()
                             ?: cachedContent?.contentLength
                             ?: chapter.charCountFromOffset(bytesPerChar)
                     },
@@ -524,6 +551,72 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
 
     fun getWholeBookPageState(chapterIndex: Int, localPageIndex: Int): WholeBookPageState? =
         wholeBookPageCoordinator.getState(chapterIndex, localPageIndex)
+
+    /** 整书页码反查（全书进度条提交用）；估算未就绪时返回 null。 */
+    fun locateWholeBookPage(wholePageIndex: Int): WholeBookPageLocation? =
+        wholeBookPageCoordinator.locate(wholePageIndex)
+
+    /** 全书进度条可跳区间；exact 章返回单页，估算章返回章内区间。 */
+    fun locateWholeBookPageInterval(wholePageIndex: Int): WholeBookPageInterval? =
+        wholeBookPageCoordinator.locateInterval(wholePageIndex)
+
+    /**
+     * 全书进度条提交：按整书页码跳转。
+     *
+     * 当前章且已排版时用真实分页精确跳；跨章先按章内比例估算字符位置打开目标章，
+     * 等排版完成再按同一比例校正一次 —— 估算章的页数与真实页数可能不同，
+     * 不能拿估算出来的页下标直接当真实页下标用。
+     */
+    fun skipToWholeBookPage(wholePageIndex: Int) {
+        val location = wholeBookPageCoordinator.locate(wholePageIndex) ?: return
+        val fraction = location.pageFraction
+        if (location.chapterIndex == durChapterIndex) {
+            // 同章也要用“章内比例 × 当前真实页数”，不能直接把估算页下标当真实页下标：
+            // 估算偏大时 skipToPage 会拿到越界页并静默不跳。
+            val pagination = readerPagination() ?: return
+            if (pagination.pageCount <= 0) return
+            val target = (fraction * (pagination.pageCount - 1))
+                .roundToInt()
+                .coerceIn(0, pagination.pageCount - 1)
+            skipToPage(target)
+            return
+        }
+        val contentLength = location.chapterContentLength
+        val position = contentLength?.let { length ->
+            (length * fraction).roundToInt().coerceIn(0, (length - 1).coerceAtLeast(0))
+        } ?: 0
+        openChapter(location.chapterIndex, position) {
+            refineWholeBookPageJump(location.chapterIndex, fraction)
+        }
+    }
+
+    /** 目标章排版完成后按同一比例落到真实页；已在目标页则不重复重建。 */
+    private fun refineWholeBookPageJump(chapterIndex: Int, fraction: Float) {
+        if (durChapterIndex != chapterIndex) return
+        val pagination = readerPagination() ?: return
+        if (pagination.pageCount <= 1) return
+        val target = (fraction * (pagination.pageCount - 1))
+            .roundToInt()
+            .coerceIn(0, pagination.pageCount - 1)
+        if (pagination.pageIndex(durChapterPos) == target) return
+        skipToPage(target)
+    }
+
+    /**
+     * 估算/整书分页校正到达时通知 UI。
+     *
+     * 这些变化不改 chapterIndex/chapterPos，`publishSnapshot` 的 StateFlow 会因值相等而丢弃，
+     * 所以走一次性事件 `upMenuView`（VM 侧尾随合并 250ms），让全书进度条与页眉页码重新取数。
+     */
+    @Volatile
+    private var lastWholeBookPageNotifyAt = 0L
+
+    private fun notifyWholeBookPageStateChanged() {
+        val now = System.nanoTime() / 1_000_000L
+        if (now - lastWholeBookPageNotifyAt < WHOLE_BOOK_PAGE_NOTIFY_INTERVAL_MS) return
+        lastWholeBookPageNotifyAt = now
+        callBack?.upMenuView()
+    }
 
     /** Silently paginates uncached local-book chapters and feeds the whole-book coordinator. */
     suspend fun paginateLocalBookPages(layoutGeneration: Long) {
@@ -611,26 +704,6 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
         }
     }
 
-    private fun String?.toContentLength(): Int? {
-        val value = this?.replace(",", "")?.trim() ?: return null
-        val match = Regex("""(\d+(?:\.\d+)?)\s*([万千百]?)""").find(value) ?: return null
-        val multiplier = when (match.groupValues[2]) {
-            "万" -> 10_000f
-            "千" -> 1_000f
-            "百" -> 100f
-            else -> 1f
-        }
-        return (match.groupValues[1].toFloatOrNull()?.times(multiplier))
-            ?.toInt()
-            ?.takeIf { it > 0 }
-    }
-
-    private fun BookChapter.offsetContentLength(): Long? {
-        val startOffset = start ?: return null
-        val endOffset = end ?: return null
-        return (endOffset - startOffset).takeIf { it > 0 }
-    }
-
     /**
      * 本地 TXT 的 start/end 是**字节**偏移（TextFile 全程按 ByteArray 切分），
      * 而 wordCount 和缓存正文长度都是**字符**数，混用会让中文章节虚高 2~3 倍。
@@ -641,7 +714,7 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
         var chars = 0L
         forEach { chapter ->
             val byteLength = chapter.offsetContentLength() ?: return@forEach
-            val charLength = chapter.wordCount.toContentLength() ?: return@forEach
+            val charLength = chapter.wordCount.parseContentLength() ?: return@forEach
             bytes += byteLength
             chars += charLength
         }
@@ -731,8 +804,16 @@ object ReadBook : CoroutineScope by MainScope(), KoinComponent {
 
     val readerPaginationGeneration: Long get() = wholeBookPageCoordinator.generation
 
+    fun publishDirectReaderChapterPageCounts(counts: Map<Int, Int>) {
+        directReaderChapterPageCounts = counts
+    }
+
+    fun directReaderChapterPageCount(chapterIndex: Int = durChapterIndex): Int =
+        directReaderChapterPageCounts[chapterIndex] ?: 0
+
     fun clearReaderPagination() {
         readerPaginationSnapshots = emptyMap()
+        directReaderChapterPageCounts = emptyMap()
     }
 
     fun upWebBook(book: Book) {

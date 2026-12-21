@@ -1,0 +1,81 @@
+name: Upstream sync report
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  report:
+    if: github.event.repository.private == true && github.repository != 'HapeLee/legado-with-MD3'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare remotes and identity
+        run: |
+          git config user.name 'Local+ Sync'
+          git config user.email 'localplus-sync@example.invalid'
+          git remote get-url upstream >/dev/null 2>&1 || git remote add upstream https://github.com/HapeLee/legado-with-MD3.git
+          git fetch upstream --prune
+
+      - name: Try upstream merge
+        id: merge
+        shell: bash
+        run: |
+          stamp=$(date -u +%Y%m%d-%H%M)
+          branch="sync/upstream-$stamp"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git switch -c "$branch"
+          if git merge --no-commit --no-ff upstream/main; then
+            echo 'conflict=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'conflict=true' >> "$GITHUB_OUTPUT"
+            git diff --name-only --diff-filter=U > conflicting-files.txt
+          fi
+
+      - name: Report conflicts
+        if: steps.merge.outputs.conflict == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo 'Automatic upstream sync found conflicts. No branch was pushed and main was not changed.'
+            echo
+            echo 'Conflicting files:'
+            echo '```'
+            cat conflicting-files.txt
+            echo '```'
+          } > issue-body.md
+          gh issue create --title 'Upstream sync conflicts' --body-file issue-body.md
+          git merge --abort
+
+      - name: Open draft sync PR
+        if: steps.merge.outputs.conflict == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch='${{ steps.merge.outputs.branch }}'
+          if gh pr list --head "$branch" --json number --jq 'length' | grep -q '^1$'; then
+            echo 'Draft PR already exists; skipping.'
+            exit 0
+          fi
+          git commit -m 'chore(upstream): sync HapeLee/legado-with-MD3'
+          git push origin "$branch"
+          gh pr create --draft --head "$branch" --base main \
+            --title 'chore(upstream): sync HapeLee/legado-with-MD3' \
+            --body 'Automated upstream merge report. Review identity, privacy, tests and divergence before merging.'

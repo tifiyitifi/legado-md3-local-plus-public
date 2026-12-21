@@ -84,6 +84,7 @@
     <string-array name="progress_bar_behavior_title">
         <item>調整本章頁數</item>
         <item>調整章節位置</item>
+        <item>全書進度</item>
     </string-array>
 
     <string-array name="icon_names">

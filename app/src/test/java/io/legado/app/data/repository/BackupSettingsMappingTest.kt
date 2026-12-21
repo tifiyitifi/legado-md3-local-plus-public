@@ -33,6 +33,12 @@ class BackupSettingsMappingTest {
     }
 
     @Test
+    fun `空偏好使用隔离的 WebDAV 目录`() {
+        val settings = emptyMap<String, Any?>().toTestPreferences().toBackupSettings()
+        assertEquals("legado-local-plus", settings.webDavDir)
+    }
+
+    @Test
     fun `copy 同时变更多字段只产生对应差量并支持删除 nullable 键`() {
         val current = BackupSettings(
             webDavAccount = "old-account",

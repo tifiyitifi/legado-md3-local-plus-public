@@ -26,7 +26,7 @@ data class OtherConfigUiState(
     val webServiceWakeLock: Boolean = false,
     val blockSourceBrowser: Boolean = false,
     val sourceEditMaxLine: Int = Int.MAX_VALUE,
-    val webPort: Int = 1122,
+    val webPort: Int = 18222,
     val processText: Boolean = true,
     val recordLog: Boolean = false,
     val recordHeapDump: Boolean = false,

@@ -40,6 +40,7 @@
 | `ui/qrcode`                              | `feature/qr-scan`           | Feature + Android capability  | Camera/permission/result 留 host/platform                                     |
 | `ui/association`                         | `feature/file-association`  | Feature + Android capability  | 外部 Intent/URI 是兼容入口，不进入共享 contract                                           |
 | `ui/browser`                             | `platform/android/browser`  | platform capability           | 若出现独立用户流程再由 Feature 包装，不把 WebView 放 core UI                                  |
+| `localplus/localshelf`                   | `localplus/local-shelf`     | Local+ Feature                | 本地源定义、独立索引库、增量扫描、书籍/文件夹/路径三视图；打开时懒物化 Book；spec 见 `specs/local-shelf/spec.md` |
 
 ## Catalog 使用规则
 

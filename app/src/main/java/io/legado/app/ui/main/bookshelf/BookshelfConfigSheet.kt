@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,7 @@ import io.legado.app.R
 import io.legado.app.core.ui.bookshelf.BookshelfHeaderSetting
 import io.legado.app.domain.model.settings.BookshelfHeaderStyle
 import io.legado.app.domain.model.settings.BookshelfSettings
+import io.legado.app.domain.model.settings.DEFAULT_LOCAL_SHELF_DATE_FORMAT
 import io.legado.app.ui.config.themeConfig.LabelColorManageSheet
 import io.legado.app.ui.config.themeConfig.TagColorPair
 import io.legado.app.ui.theme.LegadoTheme
@@ -52,6 +54,15 @@ import io.legado.app.ui.widget.components.settingItem.CompactSwitchSettingItem
 @Composable
 fun BookshelfConfigSheet(
     show: Boolean,
+    /** 本地书库标签：只显示它真正使用的布局项，隐藏分组/角标/更新等书架专属项。 */
+    localShelfMode: Boolean = false,
+    /**
+     * 本地书库专属分节（视图/筛选/排序）。
+     *
+     * 用插槽而不是直接依赖 LocalShelf 状态，通用书架面板不必知道 localplus 的 UI 模型；
+     * 分节自己的标题与控件也留在本地书库文件里。
+     */
+    localShelfSection: (@Composable ColumnScope.() -> Unit)? = null,
     settings: BookshelfSettings,
     onUpdate: ((BookshelfSettings) -> BookshelfSettings) -> Unit,
     onHeaderStyleChange: (BookshelfHeaderStyle) -> Unit,
@@ -70,7 +81,7 @@ fun BookshelfConfigSheet(
     var showTagContentDialog by rememberSaveable { mutableStateOf(false) }
 
     AppModalBottomSheet(
-        title = stringResource(R.string.bookshelf_layout),
+        title = stringResource(if (localShelfMode) R.string.layout_setting else R.string.bookshelf_layout),
         show = show,
         onDismissRequest = onDismissRequest
     ) {
@@ -81,56 +92,60 @@ fun BookshelfConfigSheet(
                 .animateContentSize(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PillHeaderDivider(title = stringResource(R.string.group))
+            localShelfSection?.invoke(this)
 
-            CompactDropdownSettingItem(
-                title = stringResource(R.string.group_style),
-                selectedValue = settings.bookGroupStyle.toString(),
-                displayEntries = stringArrayResource(R.array.group_style),
-                entryValues = Array(stringArrayResource(R.array.group_style).size) { it.toString() },
-                onValueChange = { value ->
-                    onUpdate { it.copy(bookGroupStyle = value.toInt()) }
+            if (!localShelfMode) {
+                PillHeaderDivider(title = stringResource(R.string.group))
+
+                CompactDropdownSettingItem(
+                    title = stringResource(R.string.group_style),
+                    selectedValue = settings.bookGroupStyle.toString(),
+                    displayEntries = stringArrayResource(R.array.group_style),
+                    entryValues = Array(stringArrayResource(R.array.group_style).size) { it.toString() },
+                    onValueChange = { value ->
+                        onUpdate { it.copy(bookGroupStyle = value.toInt()) }
+                    }
+                )
+
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.hide_empty_groups),
+                    checked = settings.hideEmptyGroups,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(hideEmptyGroups = value) }
+                    }
+                )
+
+                PillHeaderDivider(title = stringResource(R.string.sort))
+
+                val sortEntries = stringArrayResource(R.array.bookshelf_px_array)
+                val sortEntryValues = remember(sortEntries.size) {
+                    Array(sortEntries.size) { it.toString() }
                 }
-            )
+                CompactDropdownSettingItem(
+                    title = stringResource(R.string.sort),
+                    selectedValue = settings.bookshelfSort.toString(),
+                    displayEntries = sortEntries,
+                    entryValues = sortEntryValues,
+                    onValueChange = { value ->
+                        onUpdate { it.copy(bookshelfSort = value.toInt()) }
+                    }
+                )
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.hide_empty_groups),
-                checked = settings.hideEmptyGroups,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(hideEmptyGroups = value) }
-                }
-            )
-
-            PillHeaderDivider(title = stringResource(R.string.sort))
-
-            val sortEntries = stringArrayResource(R.array.bookshelf_px_array)
-            val sortEntryValues = remember(sortEntries.size) {
-                Array(sortEntries.size) { it.toString() }
+                // Sort Order
+                CompactDropdownSettingItem(
+                    title = stringResource(R.string.sort_order),
+                    selectedValue = settings.bookshelfSortOrder.toString(),
+                    displayEntries = arrayOf(
+                        stringResource(R.string.ascending_order),
+                        stringResource(R.string.descending_order)
+                    ),
+                    entryValues = arrayOf("0", "1"),
+                    onValueChange = { value ->
+                        onUpdate { it.copy(bookshelfSortOrder = value.toInt()) }
+                    }
+                )
             }
-            CompactDropdownSettingItem(
-                title = stringResource(R.string.sort),
-                selectedValue = settings.bookshelfSort.toString(),
-                displayEntries = sortEntries,
-                entryValues = sortEntryValues,
-                onValueChange = { value ->
-                    onUpdate { it.copy(bookshelfSort = value.toInt()) }
-                }
-            )
-
-            // Sort Order
-            CompactDropdownSettingItem(
-                title = stringResource(R.string.sort_order),
-                selectedValue = settings.bookshelfSortOrder.toString(),
-                displayEntries = arrayOf(
-                    stringResource(R.string.ascending_order),
-                    stringResource(R.string.descending_order)
-                ),
-                entryValues = arrayOf("0", "1"),
-                onValueChange = { value ->
-                    onUpdate { it.copy(bookshelfSortOrder = value.toInt()) }
-                }
-            )
 
             PillHeaderDivider(title = stringResource(R.string.bookshelf_section_layout))
 
@@ -148,7 +163,7 @@ fun BookshelfConfigSheet(
                 else settings.bookshelfFolderLayoutModePortrait
 
             // Folder Layout Mode
-            AnimatedVisibility(visible = settings.bookGroupStyle == 2) {
+            AnimatedVisibility(visible = !localShelfMode && settings.bookGroupStyle == 2) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
                     CompactDropdownSettingItem(
@@ -394,6 +409,44 @@ fun BookshelfConfigSheet(
                 }
             }
 
+            // 本地书库永远显示位置（它是文件浏览器），只有书架需要这个开关。
+            if (!localShelfMode) {
+                CompactDropdownSettingItem(
+                    title = stringResource(R.string.location_hint),
+                    description = stringResource(R.string.location_hint_summary),
+                    selectedValue = settings.bookshelfLocationHintMode.toString(),
+                    displayEntries = arrayOf(
+                        stringResource(R.string.location_hint_off),
+                        stringResource(R.string.location_hint_conflict),
+                        stringResource(R.string.location_hint_always),
+                    ),
+                    entryValues = arrayOf("0", "1", "2"),
+                    onValueChange = { value ->
+                        onUpdate { it.copy(bookshelfLocationHintMode = value.toInt()) }
+                    }
+                )
+            }
+
+            // 日期格式只影响本地书库卡片上的文件修改时间。
+            if (localShelfMode) {
+                val dateFormatOptions = if (settings.localShelfDateFormat in localShelfDateFormatPresets) {
+                    localShelfDateFormatPresets
+                } else {
+                    // 备份恢复可能带回预设之外的模式：保留它，避免下拉显示成空值。
+                    localShelfDateFormatPresets + settings.localShelfDateFormat
+                }
+                CompactDropdownSettingItem(
+                    title = stringResource(R.string.local_shelf_date_format),
+                    description = stringResource(R.string.local_shelf_date_format_summary),
+                    selectedValue = settings.localShelfDateFormat,
+                    displayEntries = dateFormatOptions,
+                    entryValues = dateFormatOptions,
+                    onValueChange = { value ->
+                        onUpdate { it.copy(localShelfDateFormat = value) }
+                    }
+                )
+            }
+
             AnimatedVisibility(
                 visible = layoutMode != 1
             ) {
@@ -460,8 +513,6 @@ fun BookshelfConfigSheet(
                         }
                     )
 
-                    val listColCount =
-                        if (isLandscape) settings.bookshelfLayoutListLandscape else settings.bookshelfLayoutListPortrait
                     CompactSliderSettingItem(
                         title = stringResource(R.string.list_cover_width),
                         value = settings.bookshelfListCoverWidth.toFloat(),
@@ -472,21 +523,26 @@ fun BookshelfConfigSheet(
                         }
                     )
 
-                    CompactSliderSettingItem(
-                        title = stringResource(R.string.number_rows_columns),
-                        value = listColCount.toFloat(),
-                        valueRange = 1f..5f,
-                        steps = 4,
-                        onValueChange = { value ->
-                            onUpdate {
-                                if (isLandscape) {
-                                    it.copy(bookshelfLayoutListLandscape = value.toInt())
-                                } else {
-                                    it.copy(bookshelfLayoutListPortrait = value.toInt())
+                    // 本地书库列表固定单列：信息密度更高，多列紧凑条目是另一套布局
+                    if (!localShelfMode) {
+                        val listColCount =
+                            if (isLandscape) settings.bookshelfLayoutListLandscape else settings.bookshelfLayoutListPortrait
+                        CompactSliderSettingItem(
+                            title = stringResource(R.string.number_rows_columns),
+                            value = listColCount.toFloat(),
+                            valueRange = 1f..5f,
+                            steps = 4,
+                            onValueChange = { value ->
+                                onUpdate {
+                                    if (isLandscape) {
+                                        it.copy(bookshelfLayoutListLandscape = value.toInt())
+                                    } else {
+                                        it.copy(bookshelfLayoutListPortrait = value.toInt())
+                                    }
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
 
                     CompactSwitchSettingItem(
                         title = stringResource(R.string.show_more_info),
@@ -497,7 +553,7 @@ fun BookshelfConfigSheet(
                         }
                     )
 
-                    AnimatedVisibility(visible = settings.showBookIntro) {
+                    AnimatedVisibility(visible = !localShelfMode && settings.showBookIntro) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -621,61 +677,63 @@ fun BookshelfConfigSheet(
                 }
             )
 
-            PillHeaderDivider(title = stringResource(R.string.bookshelf_section_badge))
+            if (!localShelfMode) {
+                PillHeaderDivider(title = stringResource(R.string.bookshelf_section_badge))
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.show_unread),
-                checked = settings.showUnread,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(showUnread = value) }
-                }
-            )
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.show_unread),
+                    checked = settings.showUnread,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(showUnread = value) }
+                    }
+                )
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.show_unread_new),
-                checked = settings.showUnreadNew,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(showUnreadNew = value) }
-                }
-            )
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.show_unread_new),
+                    checked = settings.showUnreadNew,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(showUnreadNew = value) }
+                    }
+                )
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.show_wait_up_count),
-                checked = settings.showWaitUpCount,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(showWaitUpCount = value) }
-                }
-            )
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.show_wait_up_count),
+                    checked = settings.showWaitUpCount,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(showWaitUpCount = value) }
+                    }
+                )
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.show_book_count),
-                checked = settings.showBookCount,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(showBookCount = value) }
-                }
-            )
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.show_book_count),
+                    checked = settings.showBookCount,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(showBookCount = value) }
+                    }
+                )
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.show_last_update_time),
-                checked = settings.showLastUpdateTime,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(showLastUpdateTime = value) }
-                }
-            )
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.show_last_update_time),
+                    checked = settings.showLastUpdateTime,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(showLastUpdateTime = value) }
+                    }
+                )
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.show_tip),
-                checked = settings.showTip,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(showTip = value) }
-                }
-            )
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.show_tip),
+                    checked = settings.showTip,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(showTip = value) }
+                    }
+                )
+            }
 
             PillHeaderDivider(title = stringResource(R.string.other))
 
@@ -698,25 +756,27 @@ fun BookshelfConfigSheet(
                 }
             )
 
-            CompactSwitchSettingItem(
-                title = stringResource(R.string.show_bookshelf_tab_menu),
-                checked = settings.shouldShowExpandButton,
-                color = LegadoTheme.colorScheme.surface,
-                onCheckedChange = { value ->
-                    onUpdate { it.copy(shouldShowExpandButton = value) }
-                }
-            )
+            if (!localShelfMode) {
+                CompactSwitchSettingItem(
+                    title = stringResource(R.string.show_bookshelf_tab_menu),
+                    checked = settings.shouldShowExpandButton,
+                    color = LegadoTheme.colorScheme.surface,
+                    onCheckedChange = { value ->
+                        onUpdate { it.copy(shouldShowExpandButton = value) }
+                    }
+                )
 
-            CompactSliderSettingItem(
-                title = stringResource(R.string.bookshelf_update_limit),
-                description = if (settings.bookshelfRefreshingLimit <= 0) stringResource(R.string.refresh_limit_unlimited) else stringResource(R.string.refresh_limit_books, settings.bookshelfRefreshingLimit),
-                value = settings.bookshelfRefreshingLimit.toFloat(),
-                valueRange = 0f..100f,
-                steps = 100,
-                onValueChange = { value ->
-                    onUpdate { it.copy(bookshelfRefreshingLimit = value.toInt()) }
-                }
-            )
+                CompactSliderSettingItem(
+                    title = stringResource(R.string.bookshelf_update_limit),
+                    description = if (settings.bookshelfRefreshingLimit <= 0) stringResource(R.string.refresh_limit_unlimited) else stringResource(R.string.refresh_limit_books, settings.bookshelfRefreshingLimit),
+                    value = settings.bookshelfRefreshingLimit.toFloat(),
+                    valueRange = 0f..100f,
+                    steps = 100,
+                    onValueChange = { value ->
+                        onUpdate { it.copy(bookshelfRefreshingLimit = value.toInt()) }
+                    }
+                )
+            }
 
             Spacer(modifier = Modifier.height(32.dp))
 
@@ -806,3 +866,11 @@ private fun BookshelfTagContentDialog(
         onDismiss = onDismissRequest,
     )
 }
+
+/** 本地书库日期格式预设；默认值见 DEFAULT_LOCAL_SHELF_DATE_FORMAT。 */
+private val localShelfDateFormatPresets = arrayOf(
+    DEFAULT_LOCAL_SHELF_DATE_FORMAT,
+    "yyyy/MM/dd",
+    "MM-dd",
+    "yyyyMMdd",
+)

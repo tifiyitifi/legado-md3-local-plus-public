@@ -3,6 +3,7 @@ package io.legado.app.ui.association
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.MutableLiveData
+import io.legado.app.R
 import io.legado.app.constant.AppLog
 import io.legado.app.constant.AppPattern
 import io.legado.app.constant.AppPattern.bookFileRegex
@@ -38,9 +39,16 @@ class FileAssociationViewModel(application: Application) : BaseAssociationViewMo
                         importBookLiveData.postValue(fileDoc.uri)
                         return@execute
                     }
-                    ArchiveUtils.deCompress(fileDoc, ArchiveUtils.TEMP_PATH) {
+                    val entries = ArchiveUtils.deCompress(fileDoc, ArchiveUtils.TEMP_PATH) {
                         it.matches(bookFileRegex)
-                    }.forEach {
+                    }
+                    if (entries.isEmpty()) {
+                        errorLive.postValue(
+                            context.getString(R.string.file_archive_no_readable_books, fileName)
+                        )
+                        return@execute
+                    }
+                    entries.forEach {
                         dispatch(FileDoc.fromFile(it))
                     }
                 } else {

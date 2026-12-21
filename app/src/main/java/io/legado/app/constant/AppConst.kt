@@ -8,6 +8,7 @@ import io.legado.app.BuildConfig
 import io.legado.app.help.crypto.digest
 import io.legado.app.help.crypto.toHexString
 import io.legado.app.help.update.AppVariant
+import io.legado.app.localplus.LocalPlusIdentity
 import org.apache.commons.lang3.time.FastDateFormat
 import splitties.init.appCtx
 
@@ -15,12 +16,12 @@ import splitties.init.appCtx
 @SuppressLint("SimpleDateFormat")
 object AppConst {
 
-    const val APP_TAG = "Legado"
+    const val APP_TAG = "LegadoLocalPlus"
 
-    const val channelIdDownload = "channel_download"
-    const val channelIdBookSourceCheck = "channel_book_source_check"
-    const val channelIdReadAloud = "channel_read_aloud"
-    const val channelIdWeb = "channel_web"
+    const val channelIdDownload = LocalPlusIdentity.CHANNEL_DOWNLOAD
+    const val channelIdBookSourceCheck = LocalPlusIdentity.CHANNEL_BOOK_SOURCE_CHECK
+    const val channelIdReadAloud = LocalPlusIdentity.CHANNEL_READ_ALOUD
+    const val channelIdWeb = LocalPlusIdentity.CHANNEL_WEB
 
     const val UA_NAME = "User-Agent"
 

@@ -54,6 +54,7 @@ enum class ReadSetting(
     ThemeReminder("reading.theme_reminder", R.string.auto_switch_theme_reminder_title, ReadSettingSection.Other,
         R.string.auto_switch_theme_reminder_desc),
     ReadingAnchor("reading.anchor", R.string.reading_anchor, ReadSettingSection.Other, R.string.reading_anchor_summary),
+    RandomRoamHistory("reading.random_roam_history", R.string.random_roam_history_limit, ReadSettingSection.Other),
     AloudDetachReminder("reading.aloud_detach_reminder", R.string.read_aloud_detach_reminder, ReadSettingSection.Other,
         R.string.read_aloud_detach_reminder_summary),
     SelectText("reading.select_text", R.string.selectText, ReadSettingSection.Other),

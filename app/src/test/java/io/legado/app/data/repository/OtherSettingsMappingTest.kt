@@ -3,6 +3,7 @@ package io.legado.app.data.repository
 import io.legado.app.constant.PreferKey
 import io.legado.app.domain.model.settings.OtherSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,10 +18,12 @@ class OtherSettingsMappingTest {
     }
 
     @Test
-    fun `空偏好默认启动检查更新并走自动更新源`() {
+    fun `空偏好使用 Local+ 默认值`() {
         val settings = emptyMap<String, Any?>().toTestPreferences().toOtherSettings()
 
-        assertTrue(settings.autoCheckUpdateOnStart)
+        assertFalse(settings.autoCheckUpdateOnStart)
+        assertFalse(settings.firebaseEnable)
+        assertEquals(18222, settings.webPort)
         assertEquals("auto", settings.updateEndpoint)
     }
 
@@ -43,6 +46,7 @@ private fun otherMappingSamples(): List<OtherSettings> {
         defaultBookTreeUri = "content://books",
         sourceEditMaxLine = 123,
         webPort = 4321,
+        firebaseEnable = true,
         fontSort = 7,
     )
     return listOf(

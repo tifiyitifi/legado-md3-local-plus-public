@@ -78,6 +78,7 @@ import io.legado.app.feature.reader.ReaderBackgroundSurface
 import io.legado.app.feature.reader.ReaderCanvasSurface
 import io.legado.app.feature.reader.core.gesture.ReaderTapActionGrid
 import io.legado.app.feature.reader.core.model.readerBackgroundAlpha
+import io.legado.app.feature.reader.core.random.RandomRoamScope
 import io.legado.app.feature.reader.core.transition.ReaderPageTurnSpeed
 import io.legado.app.feature.reader.core.transition.ReaderTransitionMode
 import io.legado.app.feature.reader.platform.ReaderPerfTrace
@@ -105,6 +106,7 @@ import io.legado.app.ui.theme.LocalAppUiConfiguration
 import io.legado.app.ui.widget.components.text.AppText
 import io.legado.app.utils.takePersistablePermissionSafely
 import io.legado.app.utils.toastOnUi
+import org.koin.compose.koinInject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -180,6 +182,13 @@ fun ReadBookRouteScreen(
     onNavigateBack: () -> Boolean = { true },
     /** 打开气泡管理页：由导航宿主 push，返回时回到阅读界面。 */
     onOpenBubbleManage: () -> Unit = {},
+    /** 书架随机：换一条带显式章节落点和取数范围的阅读路由。 */
+    onOpenReadBookAt: (
+        bookUrl: String,
+        chapterIndex: Int,
+        chapterPos: Int,
+        roamScope: RandomRoamScope,
+    ) -> Unit = { _, _, _, _ -> },
 ) {
     // 归因定界：与末尾 compose.screen.end 成对。若首帧 `Compose:recompose` 里出现
     // begin 之前的空档，说明那部分耗时在本屏之外（导航宿主 / 共享转场层）。
@@ -187,6 +196,8 @@ fun ReadBookRouteScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val readPreferences by viewModel.readPreferences.collectAsStateWithLifecycle()
     val markingState by viewModel.markingState.collectAsStateWithLifecycle()
+    val roamSession: RandomRoamSession = koinInject()
+    val roamState by roamSession.state.collectAsStateWithLifecycle()
     val readerRenderState by readerSessionViewModel.uiState.collectAsStateWithLifecycle()
     val readerPageWindow = readerRenderState.pageWindow
     val readerPaginationError = readerRenderState.paginationError
@@ -242,7 +253,11 @@ fun ReadBookRouteScreen(
             true
         } else {
             onNavigateBack().also { popped ->
-                if (popped) isDismissed = true
+                if (popped) {
+                    isDismissed = true
+                    // 正常退出阅读：漫游会话结束。跨书随机不会走到这里（它换的是路由）。
+                    roamSession.close()
+                }
             }
         }
     }
@@ -257,7 +272,13 @@ fun ReadBookRouteScreen(
         when {
             state.activeSheet != null -> viewModel.onIntent(ReadBookIntent.DismissSheet)
             state.isShowingSearchResult -> viewModel.onIntent(ReadBookIntent.ExitSearch)
+            roamState.scopePickerOpen -> roamSession.closeScopePicker()
+            roamState.settingsOpen -> roamSession.closeSettings()
+            roamState.historyOpen -> roamSession.closeHistory()
             state.isAutoPage -> viewModel.onIntent(ReadBookIntent.StopAutoPage)
+            roamState.open && !state.menuVisible && state.activeSheet == null ->
+                // 跳转中关闭会被跨书交接重新打开；等这次取数结束再允许退出。
+                if (!roamState.busy) roamSession.close()
             state.menuState.canNavigateBack -> viewModel.onIntent(ReadBookIntent.ReadMenuBack)
             else -> requestClose()
         }
@@ -269,6 +290,18 @@ fun ReadBookRouteScreen(
             controller.onComposeRendererDetached()
             controller.clearAppThemeOverride()
         }
+    }
+
+    // 跨书随机时旧页会被销毁：pendingOpen 由 delegate 在跳转前置位，新页消费后继续显示面板。
+    // 用代际区分「旧页销毁」和「新页接手」，两者在转场期间会同时存在。
+    val roamGeneration = remember { mutableStateOf(roamSession.currentGeneration()) }
+    LaunchedEffect(roamSession) {
+        roamSession.consumeRoamNavigation()
+        roamGeneration.value = roamSession.currentGeneration()
+        roamSession.clearBusy()
+    }
+    DisposableEffect(roamSession) {
+        onDispose { roamSession.closeIfGeneration(roamGeneration.value) }
     }
 
     LaunchedEffect(viewModel, controller, lifecycleOwner) {
@@ -387,6 +420,14 @@ fun ReadBookRouteScreen(
                             }
                             is ReadBookEffect.OpenBookInfo -> {
                                 currentOpenBookInfo(effect.name, effect.author, effect.bookUrl)
+                            }
+                            is ReadBookEffect.OpenBookAt -> {
+                                onOpenReadBookAt(
+                                    effect.bookUrl,
+                                    effect.chapterIndex,
+                                    effect.chapterPos,
+                                    effect.roamScope,
+                                )
                             }
                             is ReadBookEffect.ShowLogin -> {
                                 context.startActivity(
@@ -868,6 +909,32 @@ fun ReadBookRouteScreen(
                 state = state,
                 onIntent = viewModel::onIntent,
                 seekState = viewModel.seekState,
+                // 漫游面板自带「返回上」，别让锚点胶囊再出现一个「返回上次」。
+                roamActive = roamState.open && !state.menuVisible,
+            )
+            RandomRoamPanel(
+                state = roamState,
+                book = state.book,
+                readerState = state,
+                seekState = viewModel.seekState,
+                eyeProtectionActive = eyeProtectionActive,
+                canShow = !state.menuVisible &&
+                    !state.isShowingSearchResult &&
+                    state.activeSheet == null &&
+                    state.activeDialog == null,
+                onIntent = viewModel::onIntent,
+                onClose = roamSession::close,
+                onOpenHistory = roamSession::openHistory,
+                onCloseHistory = roamSession::closeHistory,
+                onClearHistory = roamSession::clearHistory,
+                onOpenSettings = roamSession::openSettings,
+                onCloseSettings = roamSession::closeSettings,
+                onOpenScope = roamSession::openScopePicker,
+                onCloseScope = roamSession::closeScopePicker,
+                onSelectScope = { viewModel.onIntent(ReadBookIntent.SelectRandomRoamScope(it)) },
+                onSetPadLayout = roamSession::setPadLayout,
+                onSetPadAppearance = roamSession::setPadAppearance,
+                onPadPositionSettled = roamSession::setPadPosition,
             )
             AnimatedVisibility(
                 visible = state.translationStatus == TranslationChapterStatus.Thinking,

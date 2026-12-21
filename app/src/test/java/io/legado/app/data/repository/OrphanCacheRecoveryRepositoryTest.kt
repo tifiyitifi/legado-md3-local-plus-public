@@ -77,6 +77,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -105,6 +107,16 @@ import kotlin.coroutines.CoroutineContext
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [26])
 class OrphanCacheRecoveryRepositoryTest {
+
+    @Before
+    fun requireUnixFileIdentity() {
+        // Title recovery exercises real NIO file identity; Windows/Robolectric returns no
+        // usable fileKey and has different replacement semantics. CI runs this on Ubuntu.
+        assumeFalse(
+            "Unix file identity is required for title recovery tests",
+            System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true),
+        )
+    }
     private val book = Book(
         bookUrl = "https://example.test/deleted/novel",
         origin = "https://example.test",
@@ -916,7 +928,7 @@ class OrphanCacheRecoveryRepositoryTest {
 
             // Exercise the ordinary TXT parser with a known enabled rule and chapter spacing
             // that meets its auto-detection threshold. This is not a custom recovery format.
-            db.txtTocRuleDao.insert(TxtTocRule(name = "test chapters", chapterRule = "^第[0-9]+章[^\\r\\n]*"))
+            db.txtTocRuleDao.insert(TxtTocRule(name = "test chapters", chapterRule = """^第[0-9]+章[^\r\n]*"""))
             val imported = checkNotNull(db.bookDao.getBook(checkNotNull(result.importedBookUrl)))
             assertEquals(book.name, imported.name)
             assertEquals("作者甲", imported.author)

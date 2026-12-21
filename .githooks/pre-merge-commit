@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+if command -v pwsh >/dev/null 2>&1; then
+  ps=pwsh
+elif command -v powershell >/dev/null 2>&1; then
+  ps=powershell
+else
+  echo 'privacy-gate: PowerShell not found; merge blocked' >&2
+  exit 1
+fi
+"$ps" -NoProfile -ExecutionPolicy Bypass -File scripts/privacy-gate.ps1

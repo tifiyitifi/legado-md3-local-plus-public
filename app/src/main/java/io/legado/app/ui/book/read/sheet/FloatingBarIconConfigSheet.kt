@@ -66,28 +66,6 @@ fun TitleBarActionConfigSheet(
 }
 
 @Composable
-internal fun BottomBarIconSheet(
-    show: Boolean,
-    items: List<ReadBookButtonConfigItem>,
-    customIcons: Map<String, String>,
-    onDismissRequest: () -> Unit,
-    onIntent: (ReadBookIntent) -> Unit,
-) {
-    ButtonIconConfigSheet(
-        show = show,
-        title = stringResource(R.string.config_btn),
-        items = items,
-        customIcons = customIcons,
-        onDismissRequest = onDismissRequest,
-        onSaved = { onIntent(ReadBookIntent.SaveMenuButtonConfig(it)) },
-        onSelectIcon = { id -> onIntent(ReadBookIntent.OpenMenuCustomIconPicker(id)) },
-        onClearIcon = { id ->
-            onIntent(ReadBookIntent.UpdateConfig(ConfigUpdate.MenuCustomIcon(id, "")))
-        },
-    )
-}
-
-@Composable
 private fun ButtonIconConfigSheet(
     show: Boolean,
     title: String,
@@ -131,7 +109,7 @@ private fun ButtonIconConfigSheet(
  * 顶栏、浮动图标、底栏三处配置页共用：列出整个按钮池，
  * 并用副标题标注只对某类书生效的按钮（配置只存一份，实际显隐由适用性决定）。
  */
-private fun buildButtonIconEntries(
+internal fun buildButtonIconEntries(
     items: List<ReadBookButtonConfigItem>,
     context: Context,
 ): List<ConfigListEntry> {

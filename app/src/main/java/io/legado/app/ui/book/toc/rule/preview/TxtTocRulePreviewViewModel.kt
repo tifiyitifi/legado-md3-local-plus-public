@@ -9,6 +9,8 @@ import io.legado.app.data.entities.TxtTocRule
 import io.legado.app.data.repository.BookRepository
 import io.legado.app.data.repository.TxtTocRuleRepository
 import io.legado.app.help.DefaultData
+import io.legado.app.localplus.toc.TxtTocBookDetector
+import io.legado.app.localplus.toc.TxtTocSource
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.utils.Utf8BomUtils
 import kotlinx.collections.immutable.toImmutableList
@@ -92,6 +94,12 @@ class TxtTocRulePreviewViewModel(
                     _effects.tryEmit(TxtTocRulePreviewEffect.ApplyRule(selectedRule))
                 }
             }
+            TxtTocRulePreviewIntent.ApplyDetection -> {
+                val rule = _uiState.value.detection?.chapterRule
+                if (!rule.isNullOrBlank()) {
+                    _effects.tryEmit(TxtTocRulePreviewEffect.ApplyRule(rule))
+                }
+            }
         }
     }
 
@@ -121,6 +129,39 @@ class TxtTocRulePreviewViewModel(
         // Lazy compute chapter counts in background
         if (book != null) {
             computeChaptersLazy(book, allRules)
+            detect(book)
+        }
+    }
+
+    private fun detect(book: Book) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(detecting = true) }
+            val detection = TxtTocBookDetector.detect(book)
+            val ui = detection?.let { value ->
+                val source = when (value.source) {
+                    TxtTocSource.TOC -> context.getString(R.string.smart_txt_toc_source_toc)
+                    TxtTocSource.DERIVED -> context.getString(R.string.smart_txt_toc_source_derived)
+                    TxtTocSource.PRESET -> context.getString(R.string.smart_txt_toc_source_preset)
+                    TxtTocSource.FALLBACK -> context.getString(R.string.smart_txt_toc_source_fallback)
+                }
+                TxtTocDetectionUi(
+                    source = source,
+                    chapterRule = value.chapterRule,
+                    estimatedChapterCount = value.estimatedChapterCount,
+                    score = value.score.total.toFloat(),
+                    autoApplicable = value.autoApplicable,
+                    tocSummary = if (value.tocTitlesTotal > 0) {
+                        context.getString(
+                            R.string.smart_txt_toc_toc_summary,
+                            value.tocTitlesMatched,
+                            value.tocTitlesTotal,
+                        )
+                    } else {
+                        null
+                    },
+                )
+            }
+            _uiState.update { it.copy(detecting = false, detection = ui) }
         }
     }
 

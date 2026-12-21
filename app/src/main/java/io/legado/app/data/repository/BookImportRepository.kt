@@ -4,6 +4,7 @@ import io.legado.app.data.AppDatabase
 import io.legado.app.data.entities.Book
 import io.legado.app.domain.model.LocalBookMetricInvalidation
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookLocation
 import androidx.room.invalidationTrackerFlow
 import io.legado.app.help.book.canSafelyRebindTo
 import io.legado.app.model.localBook.LocalBook
@@ -36,12 +37,25 @@ class BookImportRepository(
         .flowOn(Dispatchers.IO)
 
     suspend fun findByFileName(fileName: String): Book? = withContext(Dispatchers.IO) {
-        appDb.bookDao.getBookByFileName(fileName)
+        // 同名但来自不同目录时不能随便挑一条：只有唯一命中才算确定。
+        appDb.bookDao.getBooksByFileName(fileName).singleOrNull()
     }
 
+    /**
+     * 按文件名找书并把它接到 [filePath]。
+     *
+     * 先按文件位置身份匹配（SAF 的 tree URI 与单文档 URI 指向同一文件但字符串不同），
+     * 身份匹配不上时才接受「该文件名只有一本」的弱判据；多条同名且身份都不匹配时返回 null，
+     * 让调用方走新增流程，避免把另一本同名书的进度接过来。
+     */
     suspend fun findAndRebind(fileName: String, filePath: String): Book? =
         withContext(Dispatchers.IO) {
-            val book = appDb.bookDao.getBookByFileName(fileName) ?: return@withContext null
+            val candidates = appDb.bookDao.getBooksByFileName(fileName)
+            val identity = BookLocation.identity(filePath)
+            val book = candidates.firstOrNull {
+                identity != null && BookLocation.identity(it.bookUrl) == identity
+            } ?: candidates.singleOrNull()
+            ?: return@withContext null
             if (book.bookUrl == filePath || !book.canSafelyRebindTo(filePath)) {
                 return@withContext book
             }

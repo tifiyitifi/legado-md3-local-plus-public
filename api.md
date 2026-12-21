@@ -186,8 +186,8 @@ Method = POST
 ### [Content Provider](/app/src/main/java/io/legado/app/api/ReaderProvider.kt)
 
 
-* 需声明`io.legado.READ_WRITE`权限
-* `providerHost`为`包名.readerProvider`, 如`io.legado.app.release.readerProvider`,不同包的地址不同,防止冲突安装失败
+* Local+ 的 ContentProvider 不要求额外自定义签名权限。
+* `providerHost`为`包名.readerProvider`；Local+ release 为 `io.legato.localplus.readerProvider`，debug 为 `io.legato.localplus.debug.readerProvider`。不同包地址不同，避免冲突。
 * 以下出现的`providerHost`请自行替换
 
 #### 插入单个书源or订阅源

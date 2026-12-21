@@ -41,10 +41,12 @@ fun ReadBookFloatingActionBar(
     state: ReadBookUiState,
     onIntent: (ReadBookIntent) -> Unit,
     seekState: StateFlow<ReadSeekUiState>,
+    roamActive: Boolean = false,
 ) {
     // 锚点可用性只随定位流刷新：见 ReadSeekUiState 为何单独成流。
     val seek by seekState.collectAsStateWithLifecycle()
     val anchorVisible = seek.readingAnchorAvailable &&
+        !roamActive &&
         !state.menuVisible && !state.isShowingSearchResult
     val reminder = state.activeReminder?.takeIf { !state.menuVisible }
     val readAloudDetached = state.isReadAloudRunning && !state.readAloudFollow &&

@@ -42,6 +42,10 @@ data class ReadSettings(
     val sliderVibrator: Boolean = false,
     val useNewTocSheet: Boolean = true,
     val maxLengthWithNoToc: Int = 3000,
+    /** 本地 TXT 智能分章（纯端侧，默认开启）。 */
+    val smartTxtTocEnabled: Boolean = true,
+    /** 本地 TXT 文件更新后重新运行智能识别（不覆盖手动规则，默认开启）。 */
+    val smartTxtTocReevaluateOnChange: Boolean = true,
     /** 阅读主题弹窗（背景网格）的列数。 */
     val themeGridColumns: Int = 4,
     val selectVibrator: Boolean = false,
@@ -49,6 +53,12 @@ data class ReadSettings(
     val autoSuggestDayNight: Boolean = false,
     val readingAnchorEnabled: Boolean = true,
     val readAloudDetachReminderEnabled: Boolean = false,
+    /** 随机漫游面板保留的历史位置条数（只在内存，进程结束清空）。 */
+    val randomRoamHistoryLimit: Int = 100,
+    /** 随机漫游浮窗 3×3 动作格布局；空串表示默认布局。 */
+    val randomRoamPadSlots: String = "",
+    /** 随机漫游浮窗「浮窗防遮挡」外观；空串表示默认值。 */
+    val randomRoamPadAppearance: String = "",
     val selectText: Boolean = true,
     val noAnimScrollPage: Boolean = false,
     val clickImgWay: String = "2",
@@ -102,7 +112,7 @@ data class ReadSettings(
     val readMenuIconItemsPerRow: Int = 5,
     val readMenuIconRowCount: Int = 1,
     val readMenuBottomCornerRadius: Int = 32,
-    val readMenuFloatingBottomBar: Boolean = true,
+    val readMenuFloatingBottomBar: Boolean = false,
     val readMenuTopBarBlurMode: Int = ReadMenuBlurMode.None,
     val readMenuBottomBarBlurMode: Int = ReadMenuBlurMode.None,
     val readMenuTopBarLiquidGlassButtons: Boolean = false,

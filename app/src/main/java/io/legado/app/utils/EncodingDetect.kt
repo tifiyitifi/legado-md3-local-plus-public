@@ -1,6 +1,9 @@
 package io.legado.app.utils
 
 import android.text.TextUtils
+import io.legado.app.help.book.text.TextFileKind
+import io.legado.app.help.book.text.TextFileProbe
+import io.legado.app.help.book.text.TextProbeResult
 import io.legado.app.lib.icu4j.CharsetDetector
 import org.jsoup.Jsoup
 import java.io.File
@@ -52,7 +55,16 @@ object EncodingDetect {
         return getEncode(bytes)
     }
 
+    fun detect(bytes: ByteArray): TextProbeResult {
+        return TextFileProbe.probe(bytes)
+    }
+
     fun getEncode(bytes: ByteArray): String {
+        val probe = detect(bytes)
+        if (probe.kind == TextFileKind.TEXT && probe.charset != null) {
+            return probe.charset
+        }
+        // 二进制/未知仍交给旧调用方按 UTF-8 兜底；纯文本路径必须先看 kind 再拒绝。
         val match = CharsetDetector().setText(bytes).detect()
         return match?.name ?: "UTF-8"
     }
@@ -76,23 +88,13 @@ object EncodingDetect {
     }
 
     private fun getFileBytes(file: File): ByteArray {
-        val byteArray = ByteArray(8000)
-        var pos = 0
-        try {
+        return try {
             file.inputStream().buffered().use {
-                while (pos < byteArray.size) {
-                    val n = it.read(byteArray, pos, 1)
-                    if (n == -1) {
-                        break
-                    }
-                    if (byteArray[pos] < 0) {
-                        pos++
-                    }
-                }
+                TextFileProbe.readSample(it, 8000)
             }
         } catch (e: Exception) {
             System.err.println("Error: $e")
+            ByteArray(0)
         }
-        return byteArray.copyOf(pos)
     }
 }

@@ -493,6 +493,8 @@ data class Book(
         var delTag: Long = 0L,//去除标签
         var ttsEngine: String? = null,
         var splitLongChapter: Boolean = true,
+        // 本地 TXT 目录规则来源：USER / SMART / LEGACY；旧数据为 null。
+        var tocRuleOrigin: String? = null,
         var readSimulating: Boolean = false,
         var startDate: String? = null,
         var startChapter: Int? = null,     // 用户设置的起始章节

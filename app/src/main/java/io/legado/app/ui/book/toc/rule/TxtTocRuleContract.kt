@@ -53,6 +53,8 @@ sealed interface TxtTocRuleIntent {
     data class UpdateImportItem(val index: Int, val rule: TxtTocRule) : TxtTocRuleIntent
     data object SaveImportedRules : TxtTocRuleIntent
     data object ImportBuiltInRules : TxtTocRuleIntent
+    data class SetSmartTxtTocEnabled(val enabled: Boolean) : TxtTocRuleIntent
+    data class SetSmartTxtTocReevaluateOnChange(val enabled: Boolean) : TxtTocRuleIntent
 }
 
 sealed interface TxtTocRuleEffect {

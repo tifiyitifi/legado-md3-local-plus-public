@@ -1,5 +1,7 @@
 # AGENTS.md
 
+> **Local+ fork:** read [AGENTS.localplus.md](AGENTS.localplus.md) for fork identity, build, privacy, and release overrides.
+
 本文件定义仓库级不变量。专项流程放在 `.agents/skills/`，长期方案放在 `docs/dev/`
 ；不要把临时任务、讨论过程或一次性结论继续堆进本文件。
 
@@ -146,20 +148,39 @@ platform implementations (Android/JVM/iOS/...)
 
 ## 构建与验证
 
-开发与 CI 使用 JDK 21。按风险选择最小充分验证：
+开发与 CI 使用 JDK 21。**本地迭代只跑最小集，全量门禁留给合并前或 CI**。先按改动范围选任务，不要每次都跑整套双变体单测 + 双 lint。
 
 ```powershell
-# Kotlin/Compose 快速编译（core = 基础包，comic = 含本地推理的漫画增强版）
-.\gradlew.bat :app:compileAppCoreDebugKotlin
-.\gradlew.bat :app:compileAppComicDebugKotlin
+# 本地迭代：快速编译（core = 基础包，comic = 含本地推理的漫画增强版）
+.\gradlew.bat :app:compileAppCoreDebugKotlin --no-configuration-cache
 
-# 当前主验证集
+# 只跑受影响的测试类，不要全量；示例为阅读/设置域
+.\gradlew.bat :app:testAppCoreDebugUnitTest `
+  --tests "io.legado.app.ui.book.read.*" `
+  --tests "io.legado.app.data.repository.ReadSettingsMappingTest" `
+  verifyConfigArchitecture --no-configuration-cache
+
+# 本地装包：只打 arm64 时加 -PenableAbiSplits=true，取 *_arm64-v8a_debug.apk
+.\gradlew.bat :app:assembleAppCoreDebug -PenableAbiSplits=true --no-configuration-cache
+```
+
+- 单轨本地构建可用 `-Dorg.gradle.workers.max=8` 覆盖 `gradle.properties` 为双轨预留的 2 个 worker。
+- 配置缓存目前被 `generate*LocalPlusBuildInfo` 捕获 variant 破坏，命令继续带 `--no-configuration-cache`；修复后再去掉。
+- 以下只在**合并前或 CI**跑一次，不在本地每次迭代跑：
+  - `testAppCoreDebugUnitTest testAppComicDebugUnitTest`
+  - `lintAppCoreDebug lintAppComicDebug`
+  - `assembleAppCoreDebug assembleAppComicDebug`
+- 不要为纯 UI/逻辑改动跑 comic 单测、release/R8、universal 4-ABI 打包；comic 只在改漫画引擎或打包差异时验证。
+- 改一个类或修一个小错后只跑对应 `--tests`，合并前再跑一次全量；不要每改一行就重跑整套门禁。
+
+```powershell
+# 合并前/CI 主验证集（一次性）
 .\gradlew.bat testAppCoreDebugUnitTest testAppComicDebugUnitTest lintAppCoreDebug lintAppComicDebug verifyConfigArchitecture assembleAppCoreDebug assembleAppComicDebug --continue --no-configuration-cache
 
 # 资源、Manifest、生成绑定或打包变化
-.\gradlew.bat :app:assembleAppCoreDebug
+.\gradlew.bat :app:assembleAppCoreDebug --no-configuration-cache
 
-# Release/R8 相关
+# Release/R8 相关（只在发版前验证；不要用于日常迭代）
 .\gradlew.bat assembleAppCoreRelease
 .\gradlew.bat assembleAppCoreNoR8
 .\gradlew.bat assembleAppComicRelease
@@ -182,7 +203,7 @@ KMP 任务名在模块实际创建后才存在；不要假装运行尚未定义�
   `kotlin.io.encoding.Base64` 严格填充会导致部分书源取章名/正文回归）。版本固定 5.8.22 勿升级。
   应用内部加密主体仍用现有 JCA（`javax.crypto`/`java.security`）与 `help/crypto` 路径，KMP 抽取时
   再通过能力契约替换 JVM API。
-- 代码 namespace 为 `io.legado.app`，Android `applicationId` 为 `io.legato.kazusa`，不要混用。
+- 代码 namespace 为 `io.legado.app`。上游 Android `applicationId` 为 `io.legato.kazusa`；Local+ fork 使用 `io.legato.localplus`，详见 `AGENTS.localplus.md`，不要混用。
 - 当前 minSdk 26、target/compile SDK 37；Release 启用 R8 与资源压缩，`noR8` 变体用于排障。
 - Rhino 书源/RSS/TTS 规则、Android 服务、Web 服务和阅读器渲染属于高行为风险平台能力，迁移前必须建立兼容测试或
   capability 边界。

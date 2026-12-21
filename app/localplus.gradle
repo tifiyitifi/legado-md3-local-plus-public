@@ -1,0 +1,267 @@
+import groovy.json.JsonOutput
+import java.io.FileInputStream
+import java.util.Properties
+
+def localPlusIdentity = 'legado-md3-local-plus'
+def localPlusApplicationId = 'io.legato.localplus'
+
+def gitOutput = { String... arguments ->
+    def output = providers.exec {
+        commandLine('git', *arguments)
+    }.standardOutput.asText.orNull?.trim()
+    return output ?: ''
+}
+
+if (gitOutput('rev-parse', '--is-shallow-repository') == 'true') {
+    throw new GradleException('Local+ versioning requires a full git clone; shallow checkouts are not supported')
+}
+
+def commitCount = gitOutput('rev-list', '--count', 'HEAD').toInteger()
+def gitSha = gitOutput('rev-parse', 'HEAD')
+if (!gitSha) throw new GradleException('Unable to derive Local+ Git SHA')
+def gitBranch = providers.environmentVariable('GIT_BRANCH').orNull
+    ?: providers.environmentVariable('GITHUB_HEAD_REF').orNull
+    ?: providers.environmentVariable('GITHUB_REF_NAME').orNull
+    ?: gitOutput('rev-parse', '--abbrev-ref', 'HEAD')
+if (!gitBranch) gitBranch = 'HEAD'
+
+def versionProperties = new Properties()
+def versionFile = rootProject.file('app/version.properties')
+if (versionFile.isFile()) {
+    versionFile.withInputStream { versionProperties.load(it) }
+}
+def upstreamMajor = versionProperties.getProperty('VERSION_MAJOR', '0').toInteger()
+def upstreamMinor = versionProperties.getProperty('VERSION_MINOR', '0').toInteger()
+def upstreamPatch = versionProperties.getProperty('VERSION_PATCH', '0').toInteger()
+def upstreamVersion = "${upstreamMajor}.${upstreamMinor}.${upstreamPatch}"
+def expectedLocalMinor = upstreamMinor + 1
+
+// The release stamp is authoritative: squashed public builds have no usable
+// commit count, so release-publish writes it before the squash commit.
+// Without a stamp (normal development builds) the private commit count is used.
+def versionStampFile = rootProject.file('localplus-version.properties')
+def versionStamp = null
+if (versionStampFile.isFile()) {
+    def stamp = new Properties()
+    versionStampFile.withInputStream { stamp.load(it) }
+    def stampName = stamp.getProperty('VERSION_NAME', '').trim()
+    def stampCode = stamp.getProperty('VERSION_CODE', '').trim()
+    def stampSha = stamp.getProperty('GIT_SHA', '').trim()
+    def releaseNText = stamp.getProperty('RELEASE_N', '').trim()
+    def stampMatcher = stampName =~ /^(\d+)\.(\d+)\.(\d+)-upstream-(\d+)\.(\d+)\.(\d+)$/
+    if (!stampMatcher.matches()) {
+        throw new GradleException(
+            "localplus-version.properties: VERSION_NAME must look like <localVersion>-upstream-<major>.<minor>.<patch>, got '${stampName}'"
+        )
+    }
+    def stampLocal = "${stampMatcher.group(1)}.${stampMatcher.group(2)}.${stampMatcher.group(3)}"
+    def stampUpstream = "${stampMatcher.group(4)}.${stampMatcher.group(5)}.${stampMatcher.group(6)}"
+    if (stampMatcher.group(1).toInteger() != upstreamMajor || stampMatcher.group(2).toInteger() != expectedLocalMinor) {
+        throw new GradleException(
+            "localplus-version.properties: VERSION_NAME local version ${stampLocal} must be ${upstreamMajor}.${expectedLocalMinor}.<patch> for upstream ${upstreamVersion}"
+        )
+    }
+    if (stampUpstream != upstreamVersion) {
+        throw new GradleException(
+            "localplus-version.properties: VERSION_NAME ${stampName} does not match app/version.properties ${upstreamVersion}"
+        )
+    }
+    def stampLocalField = stamp.getProperty('LOCAL_VERSION', '').trim()
+    if (stampLocalField && stampLocalField != stampLocal) {
+        throw new GradleException(
+            "localplus-version.properties: LOCAL_VERSION ${stampLocalField} does not match VERSION_NAME ${stampName}"
+        )
+    }
+    def stampUpstreamField = stamp.getProperty('UPSTREAM_VERSION', '').trim()
+    if (stampUpstreamField && stampUpstreamField != stampUpstream) {
+        throw new GradleException(
+            "localplus-version.properties: UPSTREAM_VERSION ${stampUpstreamField} does not match VERSION_NAME ${stampName}"
+        )
+    }
+    if (!(stampCode ==~ /[1-9][0-9]*/)) {
+        throw new GradleException("localplus-version.properties: VERSION_CODE must be a positive integer, got '${stampCode}'")
+    }
+    if (releaseNText && !(releaseNText ==~ /[1-9][0-9]*/)) {
+        throw new GradleException("localplus-version.properties: RELEASE_N must be a positive integer, got '${releaseNText}'")
+    }
+    def releaseN = releaseNText ? releaseNText.toInteger() : (stampCode.toInteger() - 10000)
+    if (releaseN < 1) {
+        throw new GradleException("localplus-version.properties: VERSION_CODE must be at least 10001, got '${stampCode}'")
+    }
+    def expectedCode = 10000 + releaseN
+    if (stampCode.toInteger() != expectedCode) {
+        throw new GradleException(
+            "localplus-version.properties: VERSION_CODE ${stampCode} must equal 10000 + RELEASE_N (${expectedCode})"
+        )
+    }
+    if (stampSha && !(stampSha ==~ /[0-9a-f]{40}/)) {
+        throw new GradleException("localplus-version.properties: GIT_SHA must be a full lowercase 40-character SHA")
+    }
+    versionStamp = [name: stampName, code: stampCode.toInteger(), sha: stampSha, releaseN: releaseN]
+}
+
+def versionSource = versionStamp != null ? 'stamp' : 'git'
+def devVersionName = "${upstreamMajor}.${expectedLocalMinor}.0-dev.${commitCount}-upstream-${upstreamVersion}"
+def gitVersionCode = 10000 + commitCount
+def localPlusVersionName = versionStamp != null ? versionStamp.name : devVersionName
+def localPlusVersionCode = versionStamp != null ? versionStamp.code : gitVersionCode
+def buildGitSha = versionStamp?.sha ?: gitSha
+
+def buildTimeUtc = providers.environmentVariable('BUILD_TIME_UTC').orNull ?: 'unset'
+def buildHostHash = providers.environmentVariable('BUILD_HOST_HASH').orNull ?: 'local'
+def enableAbiSplits = providers.gradleProperty('enableAbiSplits')
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+android.defaultConfig.applicationId = localPlusApplicationId
+android.defaultConfig.versionCode = localPlusVersionCode
+android.defaultConfig.versionName = localPlusVersionName
+android.splits.abi.enable = enableAbiSplits
+
+android.signingConfigs.create('localplusDebug') {
+    storeFile = rootProject.file('keystore/debug.keystore')
+    storePassword = 'android'
+    keyAlias = 'androiddebugkey'
+    keyPassword = 'android'
+}
+android.buildTypes.getByName('debug').signingConfig = android.signingConfigs.getByName('localplusDebug')
+
+android.defaultConfig.buildConfigField('String', 'APP_IDENTITY', "\"${localPlusIdentity}\"")
+android.defaultConfig.buildConfigField('String', 'DISPLAY_NAME', '"Legado MD3 Local+"')
+android.defaultConfig.buildConfigField('String', 'GIT_SHA', "\"${buildGitSha}\"")
+android.defaultConfig.buildConfigField('String', 'GIT_BRANCH', "\"${gitBranch}\"")
+android.defaultConfig.buildConfigField('String', 'BUILD_TIME_UTC', "\"${buildTimeUtc}\"")
+android.defaultConfig.buildConfigField('String', 'BUILD_HOST_HASH', "\"${buildHostHash}\"")
+
+androidComponents.onVariants(androidComponents.selector()) { variant ->
+    // AGP flavor pairs vary by version: both (flavor, dimension) and
+    // (dimension, flavor) orders have been observed. Match by known value.
+    def product = variant.productFlavors.collectMany { [it.first, it.second] }
+        .find { it in ['core', 'comic'] } ?: 'core'
+    def abiProfile = enableAbiSplits ? 'split:arm64-v8a,armeabi-v7a,universal' : 'universal'
+    // Release/noR8 信任仓库里的版本戳；debug 必须使用当前 HEAD，避免所有开发安装
+    // 共享同一个 versionCode 和旧的 GIT_SHA。
+    def isDebug = variant.buildType == 'debug'
+    def variantVersionName = (isDebug ? devVersionName : localPlusVersionName) +
+        (isDebug ? '_debug' : (variant.buildType == 'noR8' ? '-noR8' : ''))
+    def variantVersionCode = isDebug ? gitVersionCode : localPlusVersionCode
+    def variantVersionSource = isDebug ? 'git' : versionSource
+    def variantGitSha = isDebug ? gitSha : buildGitSha
+    def variantTaskName = variant.name.substring(0, 1).toUpperCase() + variant.name.substring(1)
+    def buildConfigFieldClass = variant.class.classLoader.loadClass('com.android.build.api.variant.BuildConfigField')
+    def buildConfigFieldConstructor = buildConfigFieldClass.declaredConstructors.find { it.parameterCount == 3 }
+    if (buildConfigFieldConstructor == null) throw new GradleException('Unsupported BuildConfigField constructor')
+    buildConfigFieldConstructor.accessible = true
+    def stringField = { String value ->
+        buildConfigFieldConstructor.newInstance('String', value, null)
+    }
+
+    variant.buildConfigFields.put('VARIANT', stringField("\"${variant.name}\""))
+    variant.buildConfigFields.put('PRODUCT', stringField("\"${product}\""))
+    variant.buildConfigFields.put('BUILD_TYPE', stringField("\"${variant.buildType}\""))
+    variant.buildConfigFields.put('ABI_PROFILE', stringField("\"${abiProfile}\""))
+    variant.buildConfigFields.put('GIT_SHA', stringField("\"${variantGitSha}\""))
+
+    variant.outputs.each { output ->
+        def abi = output.filters.find { it.filterType.name() == 'ABI' }?.identifier ?: 'universal'
+        output.versionCode.set(variantVersionCode)
+        output.versionName.set(variantVersionName)
+        output.outputFileName.set("legado-md3-local-plus_${variantVersionName}_${product}_${abi}_${variant.buildType}.apk")
+    }
+
+    def buildInfoDir = objects.directoryProperty()
+    buildInfoDir.set(layout.buildDirectory.dir("generated/localplusBuildInfo/${variant.name}/assets"))
+    def buildInfoTask = tasks.register("generate${variantTaskName}LocalPlusBuildInfo") {
+        inputs.property('identity', localPlusIdentity)
+        inputs.property('applicationId', variant.applicationId.get())
+        inputs.property('versionName', variantVersionName)
+        inputs.property('versionCode', variantVersionCode)
+        inputs.property('versionSource', variantVersionSource)
+        inputs.property('gitSha', variantGitSha)
+        inputs.property('gitBranch', gitBranch)
+        inputs.property('buildTimeUtc', buildTimeUtc)
+        inputs.property('buildHostHash', buildHostHash)
+        inputs.property('variant', variant.name)
+        inputs.property('product', product)
+        inputs.property('abiProfile', abiProfile)
+        inputs.property('buildType', variant.buildType)
+        outputs.dir(buildInfoDir)
+        doLast {
+            def payload = [
+                schema: 1,
+                identity: localPlusIdentity,
+                applicationId: variant.applicationId.get(),
+                versionName: variantVersionName,
+                versionCode: variantVersionCode,
+                versionSource: variantVersionSource,
+                gitSha: variantGitSha,
+                gitBranch: gitBranch,
+                buildTimeUtc: buildTimeUtc,
+                buildHostHash: buildHostHash,
+                variant: variant.name,
+                product: product,
+                abi: abiProfile,
+                buildType: variant.buildType,
+            ]
+            def outputDir = buildInfoDir.get().asFile
+            outputDir.mkdirs()
+            new File(outputDir, 'build-info.json').setText(JsonOutput.toJson(payload) + '\n', 'UTF-8')
+        }
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(buildInfoTask) { buildInfoDir }
+}
+
+apply plugin: 'jacoco'
+def jacocoExtensionClass = Class.forName('org.gradle.testing.jacoco.plugins.JacocoTaskExtension', true, project.buildscript.classLoader)
+def jacocoReportClass = Class.forName('org.gradle.testing.jacoco.tasks.JacocoReport', true, project.buildscript.classLoader)
+def jacocoVerificationClass = Class.forName('org.gradle.testing.jacoco.tasks.JacocoCoverageVerification', true, project.buildscript.classLoader)
+tasks.withType(Test).configureEach {
+    extensions.configure(jacocoExtensionClass) {
+        enabled = true
+    }
+}
+
+def localplusClassDirectories = fileTree("$buildDir") {
+    include 'intermediates/built_in_kotlinc/appCoreDebug/compileAppCoreDebugKotlin/classes/io/legado/app/localplus/**'
+    include 'intermediates/javac/appCoreDebug/compileAppCoreDebugJavaWithJavac/classes/io/legado/app/localplus/**'
+}
+def localplusExecutionData = files("$buildDir/jacoco/testAppCoreDebugUnitTest.exec")
+
+tasks.register('localplusJacocoReport', jacocoReportClass) {
+    dependsOn 'testAppCoreDebugUnitTest'
+    executionData localplusExecutionData
+    classDirectories.setFrom(localplusClassDirectories)
+    sourceDirectories.setFrom(files('src/main/java'))
+    doFirst {
+        if (localplusClassDirectories.isEmpty()) {
+            throw new GradleException('localplusJacocoReport: no Local+ class files found; refusing to produce a vacuous report')
+        }
+        if (!localplusExecutionData.singleFile.exists()) {
+            throw new GradleException("localplusJacocoReport: missing execution data ${localplusExecutionData.singleFile}")
+        }
+    }
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
+tasks.register('verifyLocalPlusCoverage', jacocoVerificationClass) {
+    dependsOn 'localplusJacocoReport'
+    executionData localplusExecutionData
+    classDirectories.setFrom(localplusClassDirectories)
+    sourceDirectories.setFrom(files('src/main/java'))
+    doFirst {
+        if (localplusClassDirectories.isEmpty()) {
+            throw new GradleException('verifyLocalPlusCoverage: no Local+ class files found; refusing to pass vacuously')
+        }
+    }
+    violationRules {
+        rule {
+            limit {
+                counter = 'LINE'
+                minimum = 0.80
+            }
+        }
+    }
+}

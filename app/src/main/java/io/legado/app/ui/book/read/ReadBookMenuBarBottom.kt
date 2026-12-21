@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,7 +47,6 @@ import io.legado.app.R
 import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.AppVerticalSlider
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 @Composable
@@ -84,10 +84,14 @@ internal fun MenuBottomBar(
     val progressCurrent = sliderValue.roundToInt().coerceIn(0, seekMax) + 1
     val progressTotal = seekMax + 1
     val progressValueDescription = stringResource(
-        if (progressBarBehavior == "page") {
-            R.string.a11y_read_progress_page
-        } else {
-            R.string.a11y_read_progress_chapter
+        when (progressBarBehavior) {
+            "page" -> R.string.a11y_read_progress_page
+            "book" -> if (seek.seekEstimated) {
+                R.string.a11y_read_progress_book_estimated
+            } else {
+                R.string.a11y_read_progress_book
+            }
+            else -> R.string.a11y_read_progress_chapter
         },
         progressCurrent,
         progressTotal,
@@ -98,10 +102,10 @@ internal fun MenuBottomBar(
         sliderDragging = false
         sliderValue = target.toFloat()
         previewPageIndex = target
-        if (progressBarBehavior == "page") {
-            onIntent(ReadBookIntent.SkipToPage(target))
-        } else {
-            onIntent(ReadBookIntent.SeekToChapter(target))
+        when (progressBarBehavior) {
+            "page" -> onIntent(ReadBookIntent.SkipToPage(target))
+            "book" -> onIntent(ReadBookIntent.SeekToWholeBookPage(target))
+            else -> onIntent(ReadBookIntent.SeekToChapter(target))
         }
     }
 
@@ -157,7 +161,9 @@ internal fun MenuBottomBar(
             Spacer(Modifier.height(4.dp))
         }
 
-        // Seek bar row: prev + slider + next
+        // Seek bar row: 进度条两侧的上一章/下一章只在 inline 预设下显示
+        val chapterNav = state.menuConfig.chapterNav
+        val showInlineChapterNav = chapterNav == ChapterNavPlacement.Inline
         AnimatedVisibility(visible = state.menuConfig.readSliderMode != "1") {
             Row(
                 modifier = Modifier
@@ -167,15 +173,17 @@ internal fun MenuBottomBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                BottomBarGlassIconButton(
-                    onClick = { onIntent(ReadBookIntent.PrevChapter) },
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    colors = colors,
-                    backdrop = backdrop,
-                    menuConfig = state.menuConfig,
-                    glassEnabled = buttonGlassEnabled,
-                    contentDescription = stringResource(R.string.previous_chapter),
-                )
+                if (showInlineChapterNav) {
+                    BottomBarGlassIconButton(
+                        onClick = { onIntent(ReadBookIntent.PrevChapter) },
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        colors = colors,
+                        backdrop = backdrop,
+                        menuConfig = state.menuConfig,
+                        glassEnabled = buttonGlassEnabled,
+                        contentDescription = stringResource(R.string.previous_chapter),
+                    )
+                }
 
                 ReadMenuSlider(
                     value = sliderValue.coerceIn(0f, sliderMax),
@@ -185,7 +193,13 @@ internal fun MenuBottomBar(
                     },
                     onValueCommit = ::commitSliderValue,
                     valueRange = 0f..sliderMax,
-                    steps = (seekMax - 1).coerceAtLeast(0),
+                    // 全书页数动辄数千：交给 Material Slider 当 steps 会逐格画刻度。
+                    // 松开时再取整，刻度精度由 commitSliderValue 保证。
+                    steps = if (progressBarBehavior == "book") {
+                        0
+                    } else {
+                        (seekMax - 1).coerceAtLeast(0)
+                    },
                     enabled = seekMax > 0,
                     backdrop = backdrop,
                     glassThumbEnabled = buttonGlassEnabled,
@@ -196,15 +210,53 @@ internal fun MenuBottomBar(
                         .padding(horizontal = 8.dp)
                 )
 
-                BottomBarGlassIconButton(
-                    onClick = { onIntent(ReadBookIntent.NextChapter) },
-                    icon = Icons.AutoMirrored.Filled.ArrowForward,
-                    colors = colors,
-                    backdrop = backdrop,
-                    menuConfig = state.menuConfig,
-                    glassEnabled = buttonGlassEnabled,
-                    contentDescription = stringResource(R.string.next_chapter),
-                )
+                if (showInlineChapterNav) {
+                    BottomBarGlassIconButton(
+                        onClick = { onIntent(ReadBookIntent.NextChapter) },
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        colors = colors,
+                        backdrop = backdrop,
+                        menuConfig = state.menuConfig,
+                        glassEnabled = buttonGlassEnabled,
+                        contentDescription = stringResource(R.string.next_chapter),
+                    )
+                }
+
+                // 停靠在进度条右侧的按钮（v3 的「设置」就在这里）
+                val progressSlotButtons = remember(
+                    context,
+                    state.menuConfig.progressBarButtons,
+                    state.menuConfig.readSliderMode,
+                    state.menuConfig.readMenuCustomIcons,
+                    state.isLocalBook,
+                    state.isLocalTxt,
+                    state.bookSource,
+                    eyeProtectionEnabled,
+                    state.translationMode,
+                    state.useReplaceRule,
+                ) {
+                    loadProgressSlotButtons(
+                        context = context,
+                        state = state,
+                        eyeProtectionEnabled = eyeProtectionEnabled,
+                        onIntent = onIntent,
+                    )
+                }
+                progressSlotButtons.forEach { button ->
+                    key(button.id) {
+                        ToolButtonItem(
+                            button = button,
+                            state = state,
+                            colors = colors,
+                            backdrop = backdrop,
+                            glassEnabled = buttonGlassEnabled,
+                            labelColor = labelColor,
+                            onIntent = onIntent,
+                            showText = false,
+                            modifier = Modifier.width(if (buttonGlassEnabled) 48.dp else 40.dp),
+                        )
+                    }
+                }
             }
         }
 
@@ -215,7 +267,10 @@ internal fun MenuBottomBar(
         val toolButtons = remember(
             context,
             state.menuConfig.bottomBarButtons,
+            state.menuConfig.chapterNav,
             state.menuConfig.readMenuCustomIcons,
+            state.menuConfig.readSliderMode,
+            state.menuConfig.progressBarButtons,
             state.isLocalBook,
             state.isLocalTxt,
             state.bookSource,
@@ -234,60 +289,165 @@ internal fun MenuBottomBar(
                 onIntent = onIntent,
             )
         }
-        val itemsPerRow = state.menuConfig.readMenuIconItemsPerRow
-        val rowCount = state.menuConfig.readMenuIconRowCount
-        val pageSize = (itemsPerRow * rowCount).coerceAtLeast(1)
-        val pageCount = ceil(toolButtons.size / pageSize.toFloat()).roundToInt().coerceAtLeast(1)
-        val pagerState = rememberPagerState(pageCount = { pageCount })
-
-        // 按钮会随书变化（换源/下载等只对在线书显示），页数可能变少，把停留页收进合法范围
-        LaunchedEffect(pageCount) {
-            if (pagerState.currentPage > pageCount - 1) {
-                pagerState.scrollToPage(pageCount - 1)
-            }
+        val catalogInRow = chapterNav == ChapterNavPlacement.Catalog &&
+            toolButtons.any { it.id == "catalog" }
+        // 目录被关掉时退回行末箭头，保证「目录两侧」预设下仍能翻章
+        val rowEndChapterNav = chapterNav == ChapterNavPlacement.Catalog && !catalogInRow
+        val buttonWidth = if (buttonGlassEnabled) 48.dp else 40.dp
+        val pageSidePadding = when {
+            rowEndChapterNav -> 0.dp
+            catalogInRow -> 8.dp
+            else -> 16.dp
         }
 
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxWidth(),
-        ) { page ->
-            val pageButtons = toolButtons.drop(page * pageSize).take(pageSize)
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = toolButtonsBottomPadding),
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // 「目录两侧」按屏幕宽度自适应：能放下就一排显示 7 个，窄屏/玻璃大按钮才翻页。
+            // 其它布局仍遵守用户设置的每行图标数。
+            val fitted = ((maxWidth - pageSidePadding * 2) / buttonWidth)
+                .toInt()
+                .coerceIn(3, 8)
+            val itemsPerRow = if (catalogInRow) fitted else state.menuConfig.readMenuIconItemsPerRow
+            val rowCount = state.menuConfig.readMenuIconRowCount
+            val pages = remember(toolButtons, itemsPerRow, rowCount, catalogInRow) {
+                buildToolButtonPages(toolButtons, itemsPerRow, rowCount, catalogInRow)
+            }
+            val pageCount = pages.size.coerceAtLeast(1)
+            val pagerState = rememberPagerState(pageCount = { pageCount })
+
+            // 按钮会随书变化（换源/下载等只对在线书显示），页数可能变少，把停留页收进合法范围
+            LaunchedEffect(pageCount) {
+                if (pagerState.currentPage > pageCount - 1) {
+                    pagerState.scrollToPage(pageCount - 1)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                pageButtons.chunked(itemsPerRow).forEach { rowButtons ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                if (rowEndChapterNav) {
+                    BottomBarGlassIconButton(
+                        onClick = { onIntent(ReadBookIntent.PrevChapter) },
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        colors = colors,
+                        backdrop = backdrop,
+                        menuConfig = state.menuConfig,
+                        glassEnabled = buttonGlassEnabled,
+                        contentDescription = stringResource(R.string.previous_chapter),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.weight(1f),
+                ) { page ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = pageSidePadding)
+                            .padding(bottom = toolButtonsBottomPadding),
                     ) {
-                        rowButtons.forEach { button ->
-                            // 按 id 记槽位：按钮列表随书/配置变化时，长按展开态不会错配
-                            key(button.id) {
-                                ToolButtonItem(
-                                    button = button,
-                                    state = state,
-                                    colors = colors,
-                                    backdrop = backdrop,
-                                    glassEnabled = buttonGlassEnabled,
-                                    labelColor = labelColor,
-                                    onIntent = onIntent,
-                                    modifier = Modifier.width(
-                                        if (buttonGlassEnabled) 48.dp else 40.dp
-                                    ),
-                                )
+                        pages.getOrNull(page).orEmpty().forEach { rowGroups ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                rowGroups.forEach { group ->
+                                    // 三连组内部零间距，外层 SpaceBetween 只分布组与组
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                    ) {
+                                        group.forEach { button ->
+                                            // 按 id 记槽位：按钮列表随书/配置变化时，长按展开态不会错配
+                                            key(button.id) {
+                                                ToolButtonItem(
+                                                    button = button,
+                                                    state = state,
+                                                    colors = colors,
+                                                    backdrop = backdrop,
+                                                    glassEnabled = buttonGlassEnabled,
+                                                    labelColor = labelColor,
+                                                    onIntent = onIntent,
+                                                    showText = !(catalogInRow &&
+                                                        button.id in ChapterNavButtonIds),
+                                                    modifier = Modifier.width(buttonWidth),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                if (rowEndChapterNav) {
+                    BottomBarGlassIconButton(
+                        onClick = { onIntent(ReadBookIntent.NextChapter) },
+                        icon = Icons.AutoMirrored.Filled.ArrowForward,
+                        colors = colors,
+                        backdrop = backdrop,
+                        menuConfig = state.menuConfig,
+                        glassEnabled = buttonGlassEnabled,
+                        contentDescription = stringResource(R.string.next_chapter),
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * 底栏图标分页：页 → 行 → 按钮组。
+ *
+ * `catalog` 模式下 `上一章 | 目录 | 下一章` 是一个不可分割的组，
+ * 填充行时按组占位，绝不把三连组拆到两行/两页。
+ */
+internal fun buildToolButtonPages(
+    buttons: List<ToolButtonDef>,
+    perRow: Int,
+    rowCount: Int,
+    clusterCatalogNav: Boolean,
+): List<List<List<List<ToolButtonDef>>>> {
+    if (buttons.isEmpty()) return listOf(listOf(emptyList()))
+    val navButtons = buttons.filter { it.id in ChapterNavButtonIds }
+    val rest = buttons.filterNot { it.id in ChapterNavButtonIds }
+    val catalogIndex = rest.indexOfFirst { it.id == "catalog" }
+    val groups: List<List<ToolButtonDef>> = if (clusterCatalogNav && catalogIndex >= 0) {
+        buildList {
+            rest.take(catalogIndex).forEach { add(listOf(it)) }
+            add(
+                listOfNotNull(
+                    navButtons.firstOrNull { it.id == "prev_chapter" },
+                    rest[catalogIndex],
+                    navButtons.firstOrNull { it.id == "next_chapter" },
+                )
+            )
+            rest.drop(catalogIndex + 1).forEach { add(listOf(it)) }
+        }
+    } else {
+        buttons.map { listOf(it) }
+    }
+
+    val rows = mutableListOf<List<List<ToolButtonDef>>>()
+    var current = mutableListOf<List<ToolButtonDef>>()
+    var slots = 0
+    val capacity = perRow.coerceAtLeast(1)
+    groups.forEach { group ->
+        if (current.isNotEmpty() && slots + group.size > capacity) {
+            rows += current.toList()
+            current = mutableListOf()
+            slots = 0
+        }
+        current += group
+        slots += group.size
+    }
+    if (current.isNotEmpty()) rows += current.toList()
+    if (rows.isEmpty()) rows += emptyList<List<ToolButtonDef>>()
+    return rows.chunked(rowCount.coerceAtLeast(1))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -300,6 +460,7 @@ private fun BottomBarGlassIconButton(
     menuConfig: ReadMenuConfig,
     glassEnabled: Boolean,
     contentDescription: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     ReadMenuGlassIconButton(
         onClick = onClick,
@@ -309,6 +470,7 @@ private fun BottomBarGlassIconButton(
         menuConfig = menuConfig,
         glassEnabled = glassEnabled,
         contentDescription = contentDescription,
+        modifier = modifier,
     )
 }
 

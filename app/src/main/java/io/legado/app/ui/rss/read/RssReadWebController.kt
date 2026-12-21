@@ -143,7 +143,7 @@ internal fun configureRssReadWebView(
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val targetUri = request.url
-            if (targetUri.scheme == "legado" || targetUri.scheme == "yuedu") {
+            if (targetUri.scheme == "legado" || targetUri.scheme == "yuedu" || targetUri.scheme == "legadolp") {
                 return handleCustomScheme(targetUri)
             }
             val currentUrl = lastUrl ?: view.url
@@ -157,7 +157,7 @@ internal fun configureRssReadWebView(
         @Deprecated("Deprecated in Java")
         override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
             val targetUri = url.toUri()
-            if (targetUri.scheme == "legado" || targetUri.scheme == "yuedu") {
+            if (targetUri.scheme == "legado" || targetUri.scheme == "yuedu" || targetUri.scheme == "legadolp") {
                 return handleCustomScheme(targetUri)
             }
             val currentUrl = lastUrl ?: view.url
@@ -360,7 +360,7 @@ internal fun configureRssReadWebView(
 
             return when (url.scheme) {
                 "http", "https", "jsbridge" -> false
-                "legado", "yuedu" -> {
+                "legadolp", "legado", "yuedu" -> {
                     context.startActivity<OnLineImportActivity> {
                         data = url
                     }

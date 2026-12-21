@@ -5,15 +5,22 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +35,8 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
@@ -69,10 +78,21 @@ fun TxtRuleRouteScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val smartTxtTocEnabled by viewModel.smartTxtTocEnabled.collectAsStateWithLifecycle()
+    val smartTxtTocReevaluateOnChange by
+        viewModel.smartTxtTocReevaluateOnChange.collectAsStateWithLifecycle()
 
     TxtRuleScreen(
         state = uiState,
         importState = importState,
+        smartTxtTocEnabled = smartTxtTocEnabled,
+        smartTxtTocReevaluateOnChange = smartTxtTocReevaluateOnChange,
+        onSmartTxtTocEnabledChange = {
+            viewModel.onIntent(TxtTocRuleIntent.SetSmartTxtTocEnabled(it))
+        },
+        onSmartTxtTocReevaluateOnChange = {
+            viewModel.onIntent(TxtTocRuleIntent.SetSmartTxtTocReevaluateOnChange(it))
+        },
         events = viewModel.events,
         effects = viewModel.effects,
         onIntent = viewModel::onIntent,
@@ -88,6 +108,10 @@ fun TxtRuleRouteScreen(
 fun TxtRuleScreen(
     state: TxtTocRuleUiState,
     importState: BaseImportUiState<TxtTocRule>,
+    smartTxtTocEnabled: Boolean,
+    smartTxtTocReevaluateOnChange: Boolean,
+    onSmartTxtTocEnabledChange: (Boolean) -> Unit,
+    onSmartTxtTocReevaluateOnChange: (Boolean) -> Unit,
     events: Flow<BaseRuleEvent>,
     effects: Flow<TxtTocRuleEffect>,
     onIntent: (TxtTocRuleIntent) -> Unit,
@@ -398,6 +422,14 @@ fun TxtRuleScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                item(key = "smart_txt_toc_toggle") {
+                    SmartTxtTocToggle(
+                        enabled = smartTxtTocEnabled,
+                        reevaluateOnChange = smartTxtTocReevaluateOnChange,
+                        onEnabledChange = onSmartTxtTocEnabledChange,
+                        onReevaluateChange = onSmartTxtTocReevaluateOnChange,
+                    )
+                }
                 items(rules, key = { it.id }) { item ->
 
                     val isItemHighLighted = if (isPickMode) {
@@ -472,6 +504,66 @@ fun TxtRuleScreen(
                         .fillMaxHeight()
                         .width(60.dp)
                         .align(Alignment.TopStart)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartTxtTocToggle(
+    enabled: Boolean,
+    reevaluateOnChange: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onReevaluateChange: (Boolean) -> Unit,
+) {
+    val switchDescription = stringResource(R.string.a11y_smart_txt_toc_switch)
+    val reevaluateDescription = stringResource(R.string.a11y_smart_txt_toc_reevaluate_switch)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.smart_txt_toc),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.smart_txt_toc_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onEnabledChange,
+                modifier = Modifier.semantics { contentDescription = switchDescription },
+            )
+        }
+        if (enabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.smart_txt_toc_reevaluate),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.smart_txt_toc_reevaluate_summary),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = reevaluateOnChange,
+                    onCheckedChange = onReevaluateChange,
+                    modifier = Modifier.semantics { contentDescription = reevaluateDescription },
                 )
             }
         }

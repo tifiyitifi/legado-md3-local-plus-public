@@ -465,6 +465,22 @@ fun ReadConfigScreen(
                         )
                     }
 
+                    Setting(ReadSetting.RandomRoamHistory) {
+                        SliderSettingItem(
+                            title = stringResource(ReadSetting.RandomRoamHistory.titleRes),
+                            description = stringResource(
+                                R.string.random_roam_history_limit_summary,
+                                settings.randomRoamHistoryLimit,
+                            ),
+                            value = settings.randomRoamHistoryLimit.toFloat(),
+                            defaultValue = 100f,
+                            valueRange = 10f..300f,
+                            onValueChange = {
+                                onIntent(ReadConfigIntent.RandomRoamHistoryLimitChanged(it.toInt()))
+                            }
+                        )
+                    }
+
                     Setting(ReadSetting.AloudDetachReminder) {
                         SwitchSettingItem(
                             title = stringResource(ReadSetting.AloudDetachReminder.titleRes),

@@ -162,6 +162,7 @@ import io.legado.app.domain.gateway.ImportBookSettingsGateway
 import io.legado.app.domain.gateway.LabSettingsGateway
 import io.legado.app.domain.gateway.LocalBookGateway
 import io.legado.app.domain.gateway.LocalPasswordGateway
+import io.legado.app.domain.gateway.LocalShelfBookIndexGateway
 import io.legado.app.domain.gateway.MangaReaderDataGateway
 import io.legado.app.domain.gateway.MangaExportGateway
 import io.legado.app.domain.gateway.MangaReaderSessionFactory
@@ -169,6 +170,7 @@ import io.legado.app.domain.gateway.MangaSettingsGateway
 import io.legado.app.domain.gateway.OtherConfigSystemGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.PlaybackCapsuleGateway
+import io.legado.app.domain.gateway.RandomRoamLocalBookGateway
 import io.legado.app.domain.gateway.PrivateAccessGateway
 import io.legado.app.domain.gateway.PrivateContentGateway
 import io.legado.app.domain.gateway.ReadAloudSettingsGateway
@@ -266,6 +268,18 @@ import io.legado.app.ui.book.changesource.ChangeChapterSourceViewModel
 import io.legado.app.ui.book.explore.ExploreShowViewModel
 import io.legado.app.ui.book.group.GroupViewModel
 import io.legado.app.ui.book.import.local.ImportBookViewModel
+import io.legado.app.localplus.localshelf.LocalShelfViewModel
+import io.legado.app.localplus.localshelf.data.LocalShelfAggregates
+import io.legado.app.localplus.localshelf.data.LocalShelfBookBinder
+import io.legado.app.localplus.localshelf.data.LocalShelfBookIndexRepository
+import io.legado.app.localplus.localshelf.data.LocalShelfDatabase
+import io.legado.app.localplus.localshelf.data.LocalShelfEntryDao
+import io.legado.app.localplus.localshelf.data.LocalShelfIndexInvalidation
+import io.legado.app.localplus.localshelf.data.LocalShelfRandomRoamGateway
+import io.legado.app.localplus.localshelf.data.LocalShelfRepository
+import io.legado.app.localplus.localshelf.data.LocalShelfScanQueueDao
+import io.legado.app.localplus.localshelf.data.LocalShelfScanner
+import io.legado.app.localplus.localshelf.settings.LocalShelfSourceRepository
 import io.legado.app.ui.book.import.remote.RemoteBookViewModel
 import io.legado.app.ui.book.import.remote.ServerConfigViewModel
 import io.legado.app.ui.book.import.remote.ServersViewModel
@@ -281,6 +295,9 @@ import io.legado.app.ui.book.knowledge.BookKnowledgeListViewModel
 import io.legado.app.ui.book.manage.BookshelfManageScreenViewModel
 import io.legado.app.ui.book.manga.MangaReaderViewModel
 import io.legado.app.ui.book.read.ReadBookViewModel
+import io.legado.app.ui.book.read.ReadSettingsRandomRoamSettingsSource
+import io.legado.app.ui.book.read.RandomRoamSession
+import io.legado.app.ui.book.read.RandomRoamSettingsSource
 import io.legado.app.ui.book.read.ReaderSessionViewModel
 import io.legado.app.ui.book.readRecord.ReadRecordOverviewViewModel
 import io.legado.app.ui.book.readRecord.ReadRecordViewModel
@@ -389,6 +406,17 @@ val appModule = module {
     single<BookshelfAutoGroupPromptGateway> { BookshelfAutoGroupPromptRepository(get()) }
     singleOf(::BookSourceRepository)
     single { BookshelfRepository(get(), get()) }
+    single<LocalShelfDatabase> { LocalShelfDatabase.get() }
+    factory<LocalShelfEntryDao> { get<LocalShelfDatabase>().entryDao() }
+    factory<LocalShelfScanQueueDao> { get<LocalShelfDatabase>().scanQueueDao() }
+    singleOf(::LocalShelfSourceRepository)
+    singleOf(::LocalShelfBookBinder)
+    singleOf(::LocalShelfAggregates)
+    single { LocalShelfIndexInvalidation() }
+    singleOf(::LocalShelfBookIndexRepository)
+    single<LocalShelfBookIndexGateway> { get<LocalShelfBookIndexRepository>() }
+    singleOf(::LocalShelfRepository)
+    singleOf(::LocalShelfScanner)
     singleOf(::DictRuleRepository)
     singleOf(::TxtTocRuleRepository)
     single {
@@ -455,6 +483,9 @@ val appModule = module {
     // （prefetchForOpen / upData 判 callBack != null），register 还会给上一个持有者
     // 发 notifyBookChanged——单例会把两个 ReadBookViewModel 的注册身份混成一个。
     factory<ReaderSession> { LegacyReaderSession() }
+    // 随机漫游是跨书会话：书架随机会清空导航栈，面板与历史必须活在阅读页之外。
+    single<RandomRoamSettingsSource> { ReadSettingsRandomRoamSettingsSource(get()) }
+    single { RandomRoamSession(get()) }
     single<HttpTtsEngineGateway> { HttpTtsEngineRepository(get()) }
     single<ReadAloudSettingsGateway> { get<ReadAloudSettingsRepository>() }
     singleOf(::HttpTtsRepository)
@@ -547,6 +578,7 @@ val appModule = module {
     single<CoverAlbumGateway> { CoverAlbumRepository(get(), get()) }
     single<BookSourceCallbackGateway> { BookSourceCallbackRepository(get(), get()) }
     single<LocalBookGateway> { LocalBookRepository(get()) }
+    single<RandomRoamLocalBookGateway> { LocalShelfRandomRoamGateway(get(), get(), get(), get()) }
     single<DatabaseMaintenanceGateway> { DatabaseMaintenanceRepository(get()) }
     single<WebDavBackupGateway> { WebDavBackupRepository() }
     single<ReadingProgressGateway> { WebDavReadingProgressRepository() }
@@ -645,6 +677,7 @@ val appModule = module {
     viewModelOf(::ExploreShowViewModel)
     viewModelOf(::MyViewModel)
     viewModelOf(::BookshelfViewModel)
+    viewModelOf(::LocalShelfViewModel)
     viewModelOf(::AiAutoGroupViewModel)
     viewModelOf(::MainViewModel)
     viewModelOf(::HomeViewModel)
@@ -855,6 +888,10 @@ val appModule = module {
             bookRepository = get(),
             readRecordRepository = get(),
             readerSession = get(),
+            randomRoamSession = get(),
+            randomRoamLocalBookGateway = get(),
+            deleteBooksUseCase = get(),
+            localShelfBookIndexGateway = get(),
             orphanRecoveryGateway = get(),
         )
     }

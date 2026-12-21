@@ -8,6 +8,8 @@ import io.legado.app.data.dao.GroupBookCount
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.data.entities.ShelfBookSummary
+import io.legado.app.help.book.isLocalManga
+import io.legado.app.help.book.isPdf
 import io.legado.app.ui.main.bookshelf.BookShelfItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -124,6 +126,13 @@ class BookRepository(
     suspend fun getShelfBookSummaries(): List<ShelfBookSummary> {
         return withContext(Dispatchers.IO) {
             bookDao.getShelfBookSummaries()
+        }
+    }
+
+    /** 阅读器「书架随机」候选；PDF/本地漫画在文本阅读器里无法按字符定位，排除。 */
+    suspend fun getReadableShelfBooks(): List<Book> {
+        return withContext(Dispatchers.IO) {
+            bookDao.getReadableShelfBooks().filterNot { it.isPdf || it.isLocalManga }
         }
     }
 

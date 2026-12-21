@@ -87,4 +87,117 @@ class WholeBookPageIndexTest {
         assertFalse(state.currentChapterExact)
         assertTrue(state.estimated)
     }
+
+    @Test
+    fun `locate maps a whole book page back to chapter and local page`() {
+        val index = WholeBookPageIndex(3)
+        index.initialize(intArrayOf(3, 5, 2), exactChapters = setOf(1))
+
+        // 第 0 章 3 页（0..2），第 1 章 5 页（3..7），第 2 章 2 页（8..9）
+        assertLocation(index.locate(0), chapter = 0, localPage = 0, chapterPages = 3, exact = false)
+        assertLocation(index.locate(2), chapter = 0, localPage = 2, chapterPages = 3, exact = false)
+        assertLocation(index.locate(3), chapter = 1, localPage = 0, chapterPages = 5, exact = true)
+        assertLocation(index.locate(7), chapter = 1, localPage = 4, chapterPages = 5, exact = true)
+        assertLocation(index.locate(8), chapter = 2, localPage = 0, chapterPages = 2, exact = false)
+        assertLocation(index.locate(9), chapter = 2, localPage = 1, chapterPages = 2, exact = false)
+    }
+
+    @Test
+    fun `locate clamps out of range pages and reports fractions`() {
+        val index = WholeBookPageIndex(2)
+        index.initialize(intArrayOf(1, 4))
+
+        assertLocation(index.locate(-5), chapter = 0, localPage = 0, chapterPages = 1, exact = false)
+        val last = requireNotNull(index.locate(99))
+        assertEquals(1, last.chapterIndex)
+        assertEquals(3, last.localPageIndex)
+        assertEquals(1f, last.pageFraction)
+
+        assertTrue(requireNotNull(index.locate(0)).pageFraction == 0f)
+    }
+
+    @Test
+    fun `locate returns null before the estimate is initialized`() {
+        assertEquals(null, WholeBookPageIndex(3).locate(0))
+    }
+
+    @Test
+    fun `interval is a single page when the target and its prefix are exact`() {
+        val index = WholeBookPageIndex(3)
+        index.initialize(intArrayOf(3, 5, 2), exactChapters = setOf(0, 1, 2))
+
+        val interval = requireNotNull(index.locateInterval(4))
+
+        assertFalse(interval.estimated)
+        assertEquals(4, interval.firstPage)
+        assertEquals(4, interval.lastPage)
+        assertEquals(4, interval.randomPage(kotlin.random.Random(1)))
+    }
+
+    @Test
+    fun `estimated chapter gets a bounded page interval inside that chapter`() {
+        val index = WholeBookPageIndex(3)
+        index.initialize(intArrayOf(3, 5, 2), exactChapters = setOf(1))
+
+        val interval = requireNotNull(index.locateInterval(4))
+
+        assertTrue(interval.estimated)
+        // 第 1 章从整书页 3 开始，5 页；目标 local=1，±1 页后仍是 3..5。
+        assertEquals(3, interval.firstPage)
+        assertEquals(5, interval.lastPage)
+        repeat(20) { seed ->
+            assertTrue(interval.randomPage(kotlin.random.Random(seed)) in 3..5)
+        }
+    }
+
+    @Test
+    fun `exact chapter still randomizes when earlier chapters are estimated`() {
+        val index = WholeBookPageIndex(3)
+        index.initialize(intArrayOf(3, 5, 2), exactChapters = setOf(1))
+
+        val interval = requireNotNull(index.locateInterval(3))
+
+        assertTrue(interval.estimated)
+        assertEquals(3, interval.firstPage)
+        assertEquals(4, interval.lastPage)
+    }
+
+    @Test
+    fun `interval never crosses chapter boundaries`() {
+        val index = WholeBookPageIndex(3)
+        index.initialize(intArrayOf(3, 5, 2))
+
+        val first = requireNotNull(index.locateInterval(0))
+        assertEquals(0, first.firstPage)
+        assertTrue(first.lastPage <= 2)
+
+        val last = requireNotNull(index.locateInterval(9))
+        assertTrue(last.firstPage >= 8)
+        assertEquals(9, last.lastPage)
+    }
+
+    @Test
+    fun `out of range interval clamps to the last page`() {
+        val index = WholeBookPageIndex(2)
+        index.initialize(intArrayOf(1, 4))
+
+        val interval = requireNotNull(index.locateInterval(99))
+
+        assertEquals(4, interval.lastPage)
+        assertTrue(interval.randomPage(kotlin.random.Random(2)) in 3..4)
+    }
+
+    private fun assertLocation(
+        location: WholeBookPageLocation?,
+        chapter: Int,
+        localPage: Int,
+        chapterPages: Int,
+        exact: Boolean,
+    ) {
+        val resolved = requireNotNull(location)
+        assertEquals(chapter, resolved.chapterIndex)
+        assertEquals(localPage, resolved.localPageIndex)
+        assertEquals(chapterPages, resolved.chapterPageCount)
+        assertEquals(exact, resolved.chapterExact)
+    }
 }

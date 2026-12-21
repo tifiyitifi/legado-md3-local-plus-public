@@ -1,0 +1,42 @@
+name: Identity
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/modules/web/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Static identity invariants
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/check-identity.ps1
+
+      - name: BDD coverage mapping
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/check-feature-map.ps1
+
+      - name: Whitespace check
+        shell: bash
+        run: |
+          if git rev-parse --verify --quiet HEAD~1 >/dev/null; then
+            git diff --check HEAD~1..HEAD
+          else
+            git diff --check 4b825dc642cb6eb9a060e54bf8d69288fbee4904..HEAD
+          fi

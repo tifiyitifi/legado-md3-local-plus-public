@@ -918,6 +918,7 @@ class ReadBookController(
         directReaderPages = emptyList()
         directReaderPageIndex = null
         directReaderChapterPageCounts = emptyMap()
+        ReadBook.publishDirectReaderChapterPageCounts(emptyMap())
         directReaderPageContexts.clear()
         paginatedChapterIdentities.clear()
         ReadBook.clearReaderPagination()
@@ -1577,6 +1578,8 @@ class ReadBookController(
         paginatedChapterIdentities.keys.retainAll(visible.toSet())
         directReaderChapterPageCounts =
             directReaderPages.groupingBy { it.id.chapterIndex }.eachCount()
+        ReadBook.publishDirectReaderChapterPageCounts(directReaderChapterPageCounts)
+        viewModel.refreshSeekState()
         directReaderPageContexts.clear()
     }
 
@@ -1879,6 +1882,8 @@ class ReadBookController(
             directReaderPageContexts.clear()
             directReaderChapterPageCounts =
                 directReaderPages.groupingBy { it.id.chapterIndex }.eachCount()
+            ReadBook.publishDirectReaderChapterPageCounts(directReaderChapterPageCounts)
+            viewModel.refreshSeekState()
             // 邻章或已经读过的章节可能晚于当前章完成排版，不能用任务的 chapterIndex
             // 回拉可见页。当前章尚未排好时按页 ID 保留旧页，前章页数变化会使旧下标失效。
             directReaderPageIndex = ReaderPageNavigator.locateAfterPagination(
@@ -2534,6 +2539,8 @@ class ReadBookController(
      */
     fun handleEffect(effect: ReadBookEffect) {
         when (effect) {
+            // 随机书架跳转由 route 层换成新阅读路由，controller 不持有导航权。
+            is ReadBookEffect.OpenBookAt -> Unit
             // ── Reader-renderer effects ──
             is ReadBookEffect.Finish -> closeReadBook()
             is ReadBookEffect.UpdateReaderConfig -> {

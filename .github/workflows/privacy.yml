@@ -1,0 +1,98 @@
+name: Privacy
+
+on:
+  pull_request:
+  push:
+    branches: [main, squash-release]
+    paths-ignore:
+      - '**/modules/web/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: privacy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: Privacy gate (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve scan base
+        id: base
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="origin/${{ github.base_ref }}"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            base="${{ github.event.before }}"
+          elif git rev-parse --verify --quiet HEAD~1 >/dev/null; then
+            base="HEAD~1"
+          else
+            base="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
+          fi
+          echo "range=$base..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Self-test and scan pushed range (POSIX)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sh scripts/privacy-gate-selftest.sh
+          sh scripts/privacy-gate.sh --strict range "${{ steps.base.outputs.range }}"
+
+      - name: Self-test and scan pushed range (PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File scripts/privacy-gate-selftest.ps1
+          pwsh -NoProfile -File scripts/privacy-gate.ps1 -Pushed -Range '${{ steps.base.outputs.range }}' -Strict
+
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve scan base
+        id: base
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="origin/${{ github.base_ref }}"
+          elif [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            base="${{ github.event.before }}"
+          elif git rev-parse --verify --quiet HEAD~1 >/dev/null; then
+            base="HEAD~1"
+          else
+            base="$(git rev-list --max-parents=0 HEAD | tail -n 1)"
+          fi
+          echo "range=$base..${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+      - name: Install pinned gitleaks
+        shell: bash
+        run: |
+          version=8.30.1
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          checksum=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          curl -fsSL --retry 3 -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
+          echo "$checksum  $archive" | sha256sum -c -
+          tar -xzf "$archive" gitleaks
+          ./gitleaks version
+
+      - name: Scan fork range
+        shell: bash
+        run: ./gitleaks detect --source . --config .gitleaks.toml --redact --log-opts '${{ steps.base.outputs.range }}' --exit-code 1

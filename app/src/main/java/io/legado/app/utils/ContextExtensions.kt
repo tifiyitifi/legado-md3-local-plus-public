@@ -83,7 +83,9 @@ fun Context.startActivityForBook(
 
         else -> MainActivity.createReadBookIntent(this, book.bookUrl)
     }
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    // MainActivity 是 standard：只带 NEW_TASK 时，已有栈顶实例可能拿不到这次 intent。
+    // SINGLE_TOP 让 onNewIntent 收到路由事件，和 manga/audio/video 的 intent 口径一致。
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     if (book.isAudio || openMangaReader) {
         intent.putExtra("bookUrl", book.bookUrl)
     }
@@ -104,7 +106,7 @@ fun Context.startActivityForBook(
 
         else -> MainActivity.createReadBookIntent(this, book.bookUrl)
     }
-    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     if (book.isAudio || openMangaReader) {
         intent.putExtra("bookUrl", book.bookUrl)
     }

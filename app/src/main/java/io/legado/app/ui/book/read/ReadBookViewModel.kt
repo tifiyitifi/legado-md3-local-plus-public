@@ -36,6 +36,7 @@ import io.legado.app.domain.gateway.BookContentProcessGateway
 import io.legado.app.domain.gateway.ChangeSourceSettingsGateway
 import io.legado.app.domain.gateway.DownloadCacheSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
+import io.legado.app.domain.gateway.RandomRoamLocalBookGateway
 import io.legado.app.domain.gateway.ReadStyleGateway
 import io.legado.app.domain.gateway.ThemeSettingsGateway
 import io.legado.app.domain.model.readaloud.ReadAloudSessionStatus
@@ -44,6 +45,7 @@ import io.legado.app.domain.model.settings.ReadAloudTimerMode
 import io.legado.app.domain.usecase.AiTextFactoryUseCase
 import io.legado.app.domain.usecase.ChangeBookSourceUseCase
 import io.legado.app.domain.usecase.CleanSelectedTextUseCase
+import io.legado.app.domain.usecase.DeleteBooksUseCase
 import io.legado.app.domain.usecase.GenerateChapterSummaryUseCase
 import io.legado.app.domain.usecase.GetReadingProgressUseCase
 import io.legado.app.domain.usecase.RelocateMarkingTargetUseCase
@@ -52,6 +54,8 @@ import io.legado.app.domain.usecase.SaveMarkingUseCase
 import io.legado.app.domain.usecase.SyncReadAloudVoicesUseCase
 import io.legado.app.domain.usecase.UploadReadingProgressUseCase
 import io.legado.app.domain.usecase.VerifyBookmarkTargetUseCase
+import io.legado.app.localplus.toc.TxtTocRuleOrigin
+import io.legado.app.localplus.toc.setTocRuleOrigin
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.feature.reader.core.navigation.ReaderChapterPagePosition
 import io.legado.app.feature.reader.core.navigation.ReaderPageContext
@@ -156,6 +160,10 @@ class ReadBookViewModel(
     private val bookRepository: BookRepository,
     private val readRecordRepository: ReadRecordRepository,
     private val readerSession: ReaderSession,
+    private val randomRoamSession: RandomRoamSession,
+    private val randomRoamLocalBookGateway: RandomRoamLocalBookGateway,
+    private val deleteBooksUseCase: DeleteBooksUseCase,
+    private val localShelfBookIndexGateway: io.legado.app.domain.gateway.LocalShelfBookIndexGateway,
     orphanRecoveryGateway: io.legado.app.domain.gateway.OrphanCacheRecoveryGateway,
 ) : BaseViewModel(application) {
     // --- MVI State ---
@@ -569,7 +577,41 @@ class ReadBookViewModel(
         syncReadAloudVoicesUseCase = syncReadAloudVoicesUseCase,
     ) }
 
-    // --- 菜单按钮配置域（无自持状态，按钮列表仍在 menuConfig）---
+    // --- 进度条定位与菜单按钮配置域（均无自持状态，状态仍在 _seekState / menuConfig）---
+
+    private val seekDelegate by lazy {
+        ReadSeekDelegate(readSettingsRepository) { transform -> _seekState.update(transform) }
+    }
+    // --- 随机跳转域（本书随机 / 书架随机）---
+    private val randomDelegate by lazy {
+        ReadRandomDelegate(
+            context = context, scope = viewModelScope,
+            bookRepository = bookRepository, localBookGateway = randomRoamLocalBookGateway,
+            roamSession = randomRoamSession,
+            openChapter = { index, position -> openChapter(index, position) },
+            openBookAt = { bookUrl, chapterIndex, chapterPos, scope ->
+                _effects.tryEmit(ReadBookEffect.OpenBookAt(bookUrl, chapterIndex, chapterPos, scope))
+            },
+            emitToast = { _effects.tryEmit(ReadBookEffect.ShowToast(it)) },
+        )
+    }
+
+    // --- 底栏书籍管理域（移出书架 / 彻底删除）---
+
+    private val shelfActionsDelegate by lazy {
+        ReadBookShelfActionsDelegate(
+            context = context,
+            scope = viewModelScope,
+            deleteBooksUseCase = deleteBooksUseCase,
+            localShelfBookIndexGateway = localShelfBookIndexGateway,
+            inBookshelf = { _uiState.value.inBookshelf },
+            showDialog = { dialog -> _uiState.update { it.copy(activeDialog = dialog) } },
+            dismissDialog = { _uiState.update { it.copy(activeDialog = null) } },
+            // 走统一的关闭路径，顺带停掉朗读/自动翻页；书已删除时它不会再写回 Book
+            finish = { closeReadBook() },
+            emitToast = { _effects.tryEmit(ReadBookEffect.ShowToast(it)) },
+        )
+    }
 
     private val buttonConfigDelegate by lazy { ReadButtonConfigDelegate(
         context = context,
@@ -888,7 +930,7 @@ class ReadBookViewModel(
                 _uiState.update {
                     syncFromReadBook(it).copy(activeDialog = null)
                 }
-                publishSeek()
+                seekDelegate.publish(composePagePosition)
             }
 
             is ReadBookIntent.KeepCurrentBookProgress -> {
@@ -896,7 +938,7 @@ class ReadBookViewModel(
                 _uiState.update {
                     syncFromReadBook(it).copy(activeDialog = null)
                 }
-                publishSeek()
+                seekDelegate.publish(composePagePosition)
             }
 
             is ReadBookIntent.ToggleReadAloud -> {
@@ -1028,6 +1070,15 @@ class ReadBookViewModel(
                 ReadBook.saveReadingAnchorBeforeChapterJump(intent.index)
                 openChapter(intent.index)
             }
+            is ReadBookIntent.SeekToWholeBookPage -> seekDelegate.seekToWholeBookPage(intent.pageIndex)
+            is ReadBookIntent.RandomJump -> randomDelegate.jump(intent.target, intent.historyIndex)
+            is ReadBookIntent.SelectRandomRoamScope -> randomDelegate.selectScope(intent.choice)
+            is ReadBookIntent.RequestBookManage -> shelfActionsDelegate.requestBookManage()
+            is ReadBookIntent.RequestRemoveFromShelf -> shelfActionsDelegate.requestRemoveFromShelf()
+            is ReadBookIntent.ConfirmRemoveFromShelf ->
+                shelfActionsDelegate.confirmRemoveFromShelf(intent.fromLocalShelf)
+            is ReadBookIntent.RequestDeleteBook -> shelfActionsDelegate.requestDeleteBook()
+            is ReadBookIntent.ConfirmDeleteBook -> shelfActionsDelegate.confirmDeleteBook()
 
             is ReadBookIntent.ShowSheet -> {
                 if (intent.sheet is ReadBookSheet.HighlightRuleConfig) {
@@ -1173,6 +1224,9 @@ class ReadBookViewModel(
             is ReadBookIntent.TocRegexResult -> {
                 ReadBook.book?.let {
                     it.tocUrl = intent.tocRegex
+                    it.setTocRuleOrigin(
+                        if (intent.tocRegex.isBlank()) null else TxtTocRuleOrigin.USER
+                    )
                     loadChapterList(it)
                 }
             }
@@ -1301,7 +1355,13 @@ class ReadBookViewModel(
                 _effects.tryEmit(ReadBookEffect.OpenTitleBarCustomIconPicker(intent.id))
             }
             is ReadBookIntent.SaveMenuButtonConfig ->
-                buttonConfigDelegate.saveMenuButtons(intent.items)
+                buttonConfigDelegate.saveMenuButtons(
+                    intent.items,
+                    intent.chapterNav,
+                    intent.progressSlotIds,
+                )
+            is ReadBookIntent.SaveBottomBarPresets ->
+                buttonConfigDelegate.saveBottomBarPresets(intent.presets)
             is ReadBookIntent.SaveTitleBarButtonConfig ->
                 buttonConfigDelegate.saveTitleBarButtons(intent.items)
             is ReadBookIntent.SaveTitleBarActionConfig ->
@@ -1910,6 +1970,11 @@ class ReadBookViewModel(
                 if (old != null && old.keepLight != preferences.keepLight) {
                     _effects.tryEmit(ReadBookEffect.UpScreenTimeOut)
                 }
+                if (old != null && old.progressBarBehavior != preferences.progressBarBehavior) {
+                    // 切到/离开全书进度要启停整书页码估算；放在设置流落地之后，
+                    // 否则 ReadBookConfig 还读旧值，isNeeded() 判定会落空。
+                    seekDelegate.onProgressBarBehaviorChanged()
+                }
                 if (old != null && old.screenOrientation != preferences.screenOrientation) {
                     _effects.tryEmit(ReadBookEffect.SetOrientation)
                 }
@@ -2068,17 +2133,7 @@ class ReadBookViewModel(
      */
     private fun refreshFromReadBook() {
         _uiState.update { syncFromReadBook(it) }
-        publishSeek()
-    }
-
-    private fun publishSeek() {
-        _seekState.update {
-            it.copy(
-                seekProgress = calculateSeekProgress(),
-                seekMax = calculateSeekMax(),
-                readingAnchorAvailable = ReadBook.hasReadingAnchor(),
-            )
-        }
+        seekDelegate.publish(composePagePosition)
     }
 
     private fun syncFromReadBook(current: ReadBookUiState): ReadBookUiState {
@@ -2152,6 +2207,8 @@ class ReadBookViewModel(
                 readMenuCustomIcons = ReadBookConfig.readMenuCustomIcons.toImmutableMap(),
                 titleBarButtons = current.menuConfig.titleBarButtons,
                 bottomBarButtons = current.menuConfig.bottomBarButtons,
+                chapterNav = current.menuConfig.chapterNav,
+                bottomBarPresets = current.menuConfig.bottomBarPresets,
                 titleBarActions = current.menuConfig.titleBarActions,
                 moreActionItems = buttonConfigDelegate
                     .parseMoreActions(readSettingsRepository.currentSettings.moreActionsConfig)
@@ -2164,27 +2221,6 @@ class ReadBookViewModel(
                 titleBarCompact = ReadBookConfig.titleBarCompact,
             ),
         )
-    }
-
-    private fun calculateSeekProgress(): Int {
-        return when (readSettingsRepository.currentSettings.progressBarBehavior) {
-            "page" -> composePagePosition
-                ?.takeIf { it.chapterIndex == ReadBook.durChapterIndex }
-                ?.pageIndex
-                ?: ReadBook.durPageIndex
-            else -> ReadBook.durChapterIndex
-        }
-    }
-
-    private fun calculateSeekMax(): Int {
-        return when (readSettingsRepository.currentSettings.progressBarBehavior) {
-            "page" -> composePagePosition
-                ?.takeIf { it.chapterIndex == ReadBook.durChapterIndex }
-                ?.pageCount
-                ?.minus(1)
-                ?: 0
-            else -> ReadBook.chapterSize - 1
-        }
     }
 
     // --- Business Logic ---
@@ -2210,7 +2246,8 @@ class ReadBookViewModel(
         success: (() -> Unit)? = null,
     ) {
         _uiState.update { it.copy(inBookshelf = request.inBookshelf) }
-        loadDelegate.initData(request, initialBook, success)
+        randomRoamSession.setScopeFromEntry(request.roamScope, initialBook?.bookUrl ?: request.bookUrl)
+        loadDelegate.initData(request, initialBook) { randomDelegate.refreshBookDirectory(ReadBook.book); success?.invoke() }
     }
 
     fun markJustInitData() {
@@ -2521,7 +2558,7 @@ class ReadBookViewModel(
         }
     }
 
-    fun refreshSeekState() = publishSeek()
+    fun refreshSeekState() = seekDelegate.publish(composePagePosition)
 
     fun updateComposeReaderPage(position: ReaderChapterPagePosition?, pageContext: ReaderPageContext?) {
         composePagePosition = position
@@ -2538,15 +2575,7 @@ class ReadBookViewModel(
     }
 
     private fun publishComposeProgress() {
-        val position = composePagePosition?.takeIf { it.chapterIndex == ReadBook.durChapterIndex } ?: return
-        if (readSettingsRepository.currentSettings.progressBarBehavior == "page") {
-            _seekState.update {
-                it.copy(
-                    seekProgress = position.pageIndex,
-                    seekMax = position.pageCount.coerceAtLeast(1) - 1,
-                )
-            }
-        }
+        seekDelegate.publishComposeProgress(composePagePosition)
     }
 
     private fun openChapterUrl() {
@@ -2762,7 +2791,7 @@ private fun Int.coerceSearchResultIndex(resultSize: Int): Int {
 
 private fun String.isHttpTtsImportUri(): Boolean {
     val uri = runCatching { Uri.parse(this) }.getOrNull() ?: return false
-    return uri.scheme in setOf("legado", "yuedu")
+    return uri.scheme in setOf("legadolp", "legado", "yuedu")
             && uri.host == "import"
             && uri.path.equals("/httpTTS", ignoreCase = true)
 }

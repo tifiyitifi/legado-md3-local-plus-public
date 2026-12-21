@@ -81,29 +81,41 @@ fun AppCompatActivity.readUri(
     success: (fileDoc: FileDoc, inputStream: InputStream) -> Unit
 ) {
     uri ?: return
-    try {
-        if (uri.isContentScheme()) {
+    if (uri.isContentScheme()) {
+        // 只把“打开流”放进 catch：success 里的导入/解析异常必须回到调用方，
+        // 否则 UnsupportedTextFileException 会被吞掉，界面永远停在加载态。
+        val opened = try {
             val doc = DocumentFile.fromSingleUri(this, uri)
-            doc ?: throw NoStackTraceException("未获取到文件")
+                ?: throw NoStackTraceException("未获取到文件")
             val fileDoc = FileDoc.fromDocumentFile(doc)
-            contentResolver.openInputStream(uri)!!.use { inputStream ->
-                success.invoke(fileDoc, inputStream)
-            }
-        } else {
-            PermissionsCompat.Builder()
-                .addPermissions(*Permissions.Group.STORAGE)
-                .rationale(R.string.get_storage_per)
-                .onGranted {
-                    RealPathUtil.getPath(this, uri)?.let { path ->
-                        val file = File(path)
-                        val fileDoc = FileDoc.fromFile(file)
-                        FileInputStream(file).use { inputStream ->
-                            success.invoke(fileDoc, inputStream)
-                        }
+            val inputStream = contentResolver.openInputStream(uri)
+                ?: throw NoStackTraceException("未获取到文件")
+            fileDoc to inputStream
+        } catch (e: Exception) {
+            e.printOnDebug()
+            AppLog.put("读取Uri出错\n$e", e, true)
+            if (e is SecurityException) throw e
+            return
+        }
+        opened.second.use { inputStream ->
+            success.invoke(opened.first, inputStream)
+        }
+        return
+    }
+    try {
+        PermissionsCompat.Builder()
+            .addPermissions(*Permissions.Group.STORAGE)
+            .rationale(R.string.get_storage_per)
+            .onGranted {
+                RealPathUtil.getPath(this, uri)?.let { path ->
+                    val file = File(path)
+                    val fileDoc = FileDoc.fromFile(file)
+                    FileInputStream(file).use { inputStream ->
+                        success.invoke(fileDoc, inputStream)
                     }
                 }
-                .request()
-        }
+            }
+            .request()
     } catch (e: Exception) {
         e.printOnDebug()
         AppLog.put("读取Uri出错\n$e", e, true)
@@ -118,29 +130,39 @@ fun AppCompatActivity.readUri(
  */
 fun Fragment.readUri(uri: Uri?, success: (fileDoc: FileDoc, inputStream: InputStream) -> Unit) {
     uri ?: return
-    try {
-        if (uri.isContentScheme()) {
+    if (uri.isContentScheme()) {
+        val opened = try {
             val doc = DocumentFile.fromSingleUri(requireContext(), uri)
-            doc ?: throw NoStackTraceException("未获取到文件")
+                ?: throw NoStackTraceException("未获取到文件")
             val fileDoc = FileDoc.fromDocumentFile(doc)
-            requireContext().contentResolver.openInputStream(uri)!!.use { inputStream ->
-                success.invoke(fileDoc, inputStream)
-            }
-        } else {
-            PermissionsCompat.Builder()
-                .addPermissions(*Permissions.Group.STORAGE)
-                .rationale(R.string.get_storage_per)
-                .onGranted {
-                    RealPathUtil.getPath(requireContext(), uri)?.let { path ->
-                        val file = File(path)
-                        val fileDoc = FileDoc.fromFile(file)
-                        FileInputStream(file).use { inputStream ->
-                            success.invoke(fileDoc, inputStream)
-                        }
+            val inputStream = requireContext().contentResolver.openInputStream(uri)
+                ?: throw NoStackTraceException("未获取到文件")
+            fileDoc to inputStream
+        } catch (e: Exception) {
+            e.printOnDebug()
+            AppLog.put("读取Uri出错\n$e", e, true)
+            if (e is SecurityException) throw e
+            return
+        }
+        opened.second.use { inputStream ->
+            success.invoke(opened.first, inputStream)
+        }
+        return
+    }
+    try {
+        PermissionsCompat.Builder()
+            .addPermissions(*Permissions.Group.STORAGE)
+            .rationale(R.string.get_storage_per)
+            .onGranted {
+                RealPathUtil.getPath(requireContext(), uri)?.let { path ->
+                    val file = File(path)
+                    val fileDoc = FileDoc.fromFile(file)
+                    FileInputStream(file).use { inputStream ->
+                        success.invoke(fileDoc, inputStream)
                     }
                 }
-                .request()
-        }
+            }
+            .request()
     } catch (e: Exception) {
         e.printOnDebug()
         AppLog.put("读取Uri出错\n$e", e, true)
@@ -150,13 +172,9 @@ fun Fragment.readUri(uri: Uri?, success: (fileDoc: FileDoc, inputStream: InputSt
 @Throws(Exception::class)
 fun Uri.readBytes(context: Context): ByteArray {
     return if (this.isContentScheme()) {
-        context.contentResolver.openInputStream(this)?.let {
-            val len: Int = it.available()
-            val buffer = ByteArray(len)
-            it.read(buffer)
-            it.close()
-            return buffer
-        } ?: throw NoStackTraceException("打开文件失败\n${this}")
+        // available() 在 content provider 上经常小于真实长度，单次 read 会截断文件。
+        context.contentResolver.openInputStream(this)?.use { it.readBytes() }
+            ?: throw NoStackTraceException("打开文件失败\n${this}")
     } else {
         val path = RealPathUtil.getPath(context, this)
         if (path?.isNotEmpty() == true) {
@@ -225,9 +243,23 @@ fun Uri.inputStream(context: Context): Result<InputStream> {
     return kotlin.runCatching {
         try {
             if (isContentScheme()) {
-                DocumentFile.fromSingleUri(context, uri)
-                    ?: throw NoStackTraceException("未获取到文件")
-                return@runCatching context.contentResolver.openInputStream(uri)!!
+                // 不走 RealPathUtil：分身/双开、SD 卡和第三方 provider 的 content Uri
+                // 不能可靠地映射成当前用户的真实路径。优先 openInputStream：它会遵守
+                // AssetFileDescriptor 的 startOffset；openFileDescriptor 会丢掉这个偏移，
+                // 归档条目/虚拟文档会从错误位置开始读。
+                val stream = runCatching {
+                    context.contentResolver.openInputStream(uri)
+                }.getOrNull()
+                if (stream != null) {
+                    return@runCatching stream
+                }
+                val pfd = runCatching {
+                    context.contentResolver.openFileDescriptor(uri, "r")
+                }.getOrNull()
+                if (pfd != null) {
+                    return@runCatching ParcelFileDescriptor.AutoCloseInputStream(pfd)
+                }
+                throw NoStackTraceException("未获取到文件")
             } else {
                 val path = RealPathUtil.getPath(context, uri)
                     ?: throw NoStackTraceException("未获取到文件")
@@ -251,9 +283,8 @@ fun Uri.outputStream(context: Context): Result<OutputStream> {
     return kotlin.runCatching {
         try {
             if (isContentScheme()) {
-                DocumentFile.fromSingleUri(context, uri)
+                return@runCatching context.contentResolver.openOutputStream(uri)
                     ?: throw NoStackTraceException("未获取到文件")
-                return@runCatching context.contentResolver.openOutputStream(uri)!!
             } else {
                 val path = RealPathUtil.getPath(context, uri)
                     ?: throw NoStackTraceException("未获取到文件")
@@ -277,9 +308,8 @@ fun Uri.toReadPfd(context: Context): Result<ParcelFileDescriptor> {
     return kotlin.runCatching {
         try {
             if (isContentScheme()) {
-                DocumentFile.fromSingleUri(context, uri)
+                return@runCatching context.contentResolver.openFileDescriptor(uri, "r")
                     ?: throw NoStackTraceException("未获取到文件")
-                return@runCatching context.contentResolver.openFileDescriptor(uri, "r")!!
             } else {
                 val path = RealPathUtil.getPath(context, uri)
                     ?: throw NoStackTraceException("未获取到文件")
@@ -308,9 +338,8 @@ fun Uri.toWritePfd(context: Context): Result<ParcelFileDescriptor> {
     return kotlin.runCatching {
         try {
             if (isContentScheme()) {
-                DocumentFile.fromSingleUri(context, uri)
+                return@runCatching context.contentResolver.openFileDescriptor(uri, "w")
                     ?: throw NoStackTraceException("未获取到文件")
-                return@runCatching context.contentResolver.openFileDescriptor(uri, "w")!!
             } else {
                 val path = RealPathUtil.getPath(context, uri)
                     ?: throw NoStackTraceException("未获取到文件")

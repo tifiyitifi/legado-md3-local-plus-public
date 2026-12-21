@@ -117,7 +117,24 @@ class ReadBookDomainSplitBoundaryTest {
      * 行数只作粗棘轮：散落在 VM 的域内状态比总行数更能说明边界是否干净，各域另受
      * `域状态不回流进 ReadBookViewModel` 守卫约束。
      *
-     * 当前上限 2770：高亮规则支持白天/夜间两套颜色，`buildSheetConfig()` 投影表新增
+     * 当前上限 2797：合入上游 3.26.34 后，正文搜索底部面板把 `OpenSearch` 调用改为带
+     * `autoFocus` 的多行写法（+2），按既有约定官方接线计入棘轮，不替上游摘 delegate。
+     * 上一档 2795：随机漫游面板接入后，VM 只多两个接线——`RandomRoamSession` 构造参数
+     * 与 `ReadRandomDelegate` 的装配参数（+2），面板状态与历史都在会话单例，意图仍走
+     * 原有的 `RandomJump` 分支（historyIndex 只是 data class 默认参数，不涨行）。
+     * 上一档 2788 是记录值；合并 local TOC 优先智能识别（`541d7720a`，+5）时漏记，
+     * 本次一并补记，实际由此前 2793 起算。
+     * 回溯（上一档 2788）：底栏改为 v3 精简版（合并管理按钮 + 设置停靠进度条右侧）后，
+     * VM 只多一个意图分支（+1）和 `SaveMenuButtonConfig` 多传一个进度槽参数（+4）。
+     * 上一档 2783（底栏书籍管理域）。
+     * 回溯（上一档 2761）：新增「随机跳转」域（本书随机 / 书架随机），取数、目录查询、
+     * 随机落点与跨书 effect 全在 `ReadRandomDelegate`；VM 只多一个 lazy 装配
+     * （+10）、一个意图分支（+1）及注释/空行。上一档 2745（进度条定位域摘进
+     * `ReadSeekDelegate`）。
+     * 回溯（上一档 2745）：进度条定位域（三种行为刻度、全书页码反查、松手跳转）摘进
+     * `ReadSeekDelegate`，VM 只剩 `_seekState` 与一条 `update { }` 通道，按实际行数收紧
+     * （上一档 2770）。
+     * 回溯（上一档 2770）：高亮规则支持白天/夜间两套颜色，`buildSheetConfig()` 投影表新增
      * 规则弹层预览用的日/夜阅读底色两行（+2，派生值在
      * `ReadBookConfig.previewBackgroundColor`，一个字段一行没有逻辑可摘）与一行说明（+1）。
      * 回溯（上一档 2768）：朗读进度初值的快照捕获与身份组装已归还 `ReadAloudDelegate`，
@@ -181,14 +198,14 @@ class ReadBookDomainSplitBoundaryTest {
      * （TocViewModel 自持 flow）。
      */
     @Test
-    fun `ReadBookViewModel 不超过 2770 行`() {
+    fun `ReadBookViewModel 不超过 2797 行`() {
         val lineCount = mainSourceFile("io/legado/app/ui/book/read/ReadBookViewModel.kt")
             .readLines().size
         assertTrue(
-            "ReadBookViewModel 涨到了 $lineCount 行，超过上限 2770。\n" +
+            "ReadBookViewModel 涨到了 $lineCount 行，超过上限 2797。\n" +
                 "新功能请摘成 io/legado/app/ui/book/read/ 下的 XxxDelegate，" +
                 "并在本测试的 DOMAINS 里加一条边界。",
-            lineCount <= 2770,
+            lineCount <= 2797,
         )
     }
 
@@ -224,7 +241,7 @@ class ReadBookDomainSplitBoundaryTest {
      *
      * 阅读屏在屏幕作用域读整份 `ReadBookUiState`，所以任何一个字段变化都会重组正文画布
      * 之外的全部 chrome。这些字段恰好都是高频刷新源：
-     * - `seekProgress` / `seekMax` / `readingAnchorAvailable`：翻页、拖进度条、
+     * - `seekProgress` / `seekMax` / `readingAnchorAvailable` / `seekEstimated`：翻页、拖进度条、
      *   `upSeekBarThrottle`（200 ms）都会刷，已摘进 `ReadBookViewModel.seekState`，
      *   只有 `MenuBottomBar` 与 `ReadBookFloatingActionBar` 各自收集；
      * - `time` / `battery`：EventBus 每分钟广播，已摘成 VM 的 `@Volatile` 直读字段，
@@ -236,6 +253,7 @@ class ReadBookDomainSplitBoundaryTest {
         "seekProgress",
         "seekMax",
         "readingAnchorAvailable",
+        "seekEstimated",
         "time",
         "battery",
         "durPageIndex",
@@ -252,7 +270,15 @@ class ReadBookDomainSplitBoundaryTest {
         )
         assertEquals(
             "ReadSeekUiState 的字段变了，请同步 screenWideStateFields 与消费方",
-            setOf("seekProgress", "seekMax", "readingAnchorAvailable"),
+            setOf(
+                "seekProgress",
+                "seekMax",
+                "readingAnchorAvailable",
+                "seekEstimated",
+                "chapterPageIndex",
+                "chapterPageCount",
+                "chapterPageChapterIndex",
+            ),
             constructorParameterNames(ReadSeekUiState::class),
         )
     }
@@ -334,6 +360,30 @@ class ReadBookDomainSplitBoundaryTest {
 
     private companion object {
         val DOMAINS = listOf(
+            // 进度条定位域：三种行为的刻度换算与全书页码反查全在 delegate，
+            // VM 只保留 _seekState 与一条 update { } 通道。
+            DomainSplit(
+                name = "进度条定位",
+                delegateFile = "io/legado/app/ui/book/read/ReadSeekDelegate.kt",
+                stateFields = emptySet(),
+                stateTypes = listOf("WholeBookPageState", "WholeBookPageLocation"),
+            ),
+            // 底栏书籍管理域：删除、缓存清理与退出全在 delegate，VM 只有意图转发。
+            DomainSplit(
+                name = "底栏书籍管理",
+                delegateFile = "io/legado/app/ui/book/read/ReadBookShelfActionsDelegate.kt",
+                stateFields = emptySet(),
+                stateTypes = emptyList(),
+            ),
+            // 随机跳转域：本书/书架取数、随机落点与跨书 effect 都在 delegate，
+            // 漫游面板的历史与跨书会话状态在 RandomRoamSession 单例；VM 只注入会话给
+            // delegate 装配，不持有其状态（所以这里只守 RandomReadingTarget）。
+            DomainSplit(
+                name = "随机跳转",
+                delegateFile = "io/legado/app/ui/book/read/ReadRandomDelegate.kt",
+                stateFields = emptySet(),
+                stateTypes = listOf("RandomReadingTarget"),
+            ),
             // 多角色分配域：确认/创建/取消与收尾全在 delegate，VM 只剩三个意图分支转发。
             // 标记读写与角色表访问全收口 CastAssignmentStore（架构护栏）。
             DomainSplit(

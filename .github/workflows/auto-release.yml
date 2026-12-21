@@ -33,7 +33,7 @@ jobs:
 
   prepare:
     runs-on: ubuntu-latest
-    if: ${{ !startsWith(github.event.head_commit.message, 'Merge pull request') }}
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' && !startsWith(github.event.head_commit.message, 'Merge pull request') }}
     outputs:
       versionL: ${{ steps.set-ver.outputs.full_version_name }}
       version: ${{ steps.set-ver.outputs.current_version }}
@@ -143,6 +143,7 @@ jobs:
 
   build:
     needs: prepare
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' }}
     strategy:
       matrix:
         # 两个产品同时发布：core 基础版（无本地推理）与 comic 漫画增强版（内置 OCR/擦除/气泡检测）。
@@ -333,7 +334,7 @@ jobs:
   create_release:
     needs: [ prepare, build ]
     # 只有 Release APK workflow 调用时才发布；普通 Auto Build 仍然只构建产物。
-    if: inputs.publish && github.actor == 'HapeLee' && github.ref == 'refs/heads/main'
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' && inputs.publish && github.actor == 'HapeLee' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

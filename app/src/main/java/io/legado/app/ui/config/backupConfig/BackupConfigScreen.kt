@@ -189,7 +189,7 @@ fun BackupConfigScreen(
                         InputSettingItem(
                             title = stringResource(R.string.sub_dir),
                             value = settings.webDavDir,
-                            defaultValue = "legado",
+                            defaultValue = "legado-local-plus",
                             onConfirm = { onIntent(BackupConfigIntent.SetWebDavDir(it)) },
                         )
                     }

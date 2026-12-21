@@ -1,6 +1,8 @@
 package io.legado.app.ui.main.bookshelf
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,6 +50,35 @@ class BookshelfTagDisplayTest {
         assertTrue(item.matches("待看"))
         assertTrue(item.matches("仙侠"))
         assertTrue(item.matches("120万字"))
+    }
+
+    @Test
+    fun `space separated keywords match title regardless of order`() {
+        val item = book.copy(name = "我的XX系统").toUiItem()
+        assertTrue(item.matches("我的 系统"))
+        assertTrue(item.matches("系统 我的"))
+        assertTrue(item.matches("我的\u3000系统"))
+        assertFalse(item.matches("我的 不存在"))
+    }
+
+    @Test
+    fun `keywords may match different metadata fields`() {
+        val item = book.copy(name = "三体", author = "刘慈欣").toUiItem()
+        assertTrue(item.matches("三体 刘慈欣"))
+        assertTrue(item.matches("刘慈欣 三体"))
+        assertFalse(item.matches("三体 大刘"))
+    }
+
+    @Test
+    fun `keywords can be spread across tags`() {
+        assertTrue(book.toUiItem().matches("待看 仙侠"))
+    }
+
+    @Test
+    fun `source label appears only when every keyword matches source name`() {
+        assertEquals("起点中文网", searchMatchedSourceLabel("中文 起点", "起点中文网"))
+        assertNull(searchMatchedSourceLabel("起点 三体", "起点中文网"))
+        assertNull(searchMatchedSourceLabel("   ", "起点中文网"))
     }
 
     @Test

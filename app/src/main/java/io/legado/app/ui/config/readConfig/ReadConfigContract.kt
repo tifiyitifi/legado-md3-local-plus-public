@@ -39,6 +39,7 @@ data class ReadConfigUiState(
     val autoSuggestDayNight: Boolean = false,
     val readingAnchorEnabled: Boolean = true,
     val readAloudDetachReminderEnabled: Boolean = false,
+    val randomRoamHistoryLimit: Int = 100,
     val selectText: Boolean = true,
     val noAnimScrollPage: Boolean = false,
     val clickImgWay: String = "2",
@@ -110,6 +111,7 @@ sealed interface ReadConfigIntent {
     data class AutoSuggestDayNightChanged(val value: Boolean) : ReadConfigIntent
     data class ReadingAnchorChanged(val value: Boolean) : ReadConfigIntent
     data class ReadAloudDetachReminderChanged(val value: Boolean) : ReadConfigIntent
+    data class RandomRoamHistoryLimitChanged(val value: Int) : ReadConfigIntent
     data class PageKeysChanged(val prevKeys: String, val nextKeys: String) : ReadConfigIntent
 }
 

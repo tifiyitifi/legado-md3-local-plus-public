@@ -1169,7 +1169,7 @@ interface JsExtensions : JsEncodeUtils {
     fun openUrl(url: String, mimeType: String? = null) {
         require(url.length < 64 * 1024) { "openUrl parameter url too long" }
         rhinoContextOrNull?.ensureActive()
-        if (url.startsWith("legado://") || url.startsWith("yuedu://")) {
+        if (url.startsWith("legado://") || url.startsWith("yuedu://") || url.startsWith("legadolp://")) {
             appCtx.startActivity<OnLineImportActivity> {
                 data = url.toUri()
             }

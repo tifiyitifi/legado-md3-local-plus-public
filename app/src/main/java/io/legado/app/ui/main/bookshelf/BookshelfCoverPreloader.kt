@@ -14,6 +14,7 @@ import io.legado.app.domain.gateway.PrivateContentGateway
 import io.legado.app.domain.model.LocalBookshelfSort
 import io.legado.app.domain.model.isPrivateBook
 import io.legado.app.domain.model.settings.BookshelfSettings
+import io.legado.app.localplus.localshelf.LocalShelfGroup
 import io.legado.app.ui.widget.components.image.cover.bookshelfCoverMemoryCacheKey
 import io.legado.app.ui.widget.components.image.cover.buildCoverImageRequest
 import io.legado.app.help.coil.isDefaultCoverPath
@@ -74,6 +75,13 @@ internal data class CoverPreloadTarget(
     val widthPx: Int,
     val heightPx: Int,
 )
+
+/**
+ * 本地书库是虚拟分组，书籍来自 `local_shelf.db`；按这个 ID 查书架只会得到空列表，
+ * 而且虚拟负数 ID 不应进入书架分组查询。
+ */
+internal fun shouldPreloadGroup(groupId: Long): Boolean =
+    !LocalShelfGroup.isLocalShelf(groupId)
 
 /** 卡片只加载真实封面地址；空地址与“默认封面”都不产生请求。 */
 internal fun BookShelfItem.toCoverPreloadCandidate(): CoverPreloadCandidate? {
@@ -207,6 +215,7 @@ class BookshelfCoverPreloader(
         if (settings.bookGroupStyle == 2) return 0
 
         val groupId = settings.saveTabPosition
+        if (!shouldPreloadGroup(groupId)) return 0
         val layout = resolveFirstScreenLayout(settings)
         val groupBookSort = withContext(Dispatchers.IO) { bookGroupRepository.getByID(groupId)?.bookSort }
         val effectiveSort = LocalBookshelfSort.resolveEffectiveSort(groupBookSort, settings.bookshelfSort)

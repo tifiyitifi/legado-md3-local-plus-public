@@ -121,6 +121,12 @@ object PreferKey {
     const val autoSuggestDayNight = "autoSuggestDayNight"
     const val readingAnchorEnabled = "readingAnchorEnabled"
     const val readAloudDetachReminderEnabled = "readAloudDetachReminderEnabled"
+    /** 随机漫游保留的历史条数。 */
+    const val randomRoamHistoryLimit = "randomRoamHistoryLimit"
+    /** 随机漫游浮窗动作格布局。 */
+    const val randomRoamPadSlots = "randomRoamPadSlots"
+    /** 随机漫游浮窗防遮挡外观。 */
+    const val randomRoamPadAppearance = "randomRoamPadAppearance"
     const val importKeepName = "importKeepName"
     const val importKeepGroup = "importKeepGroup"
     const val screenOrientation = "screenOrientation"
@@ -159,6 +165,7 @@ object PreferKey {
     const val readUrlOpenInBrowser = "readUrlInBrowser"
     const val defaultBookTreeUri = "defaultBookTreeUri"
     const val importBookPath = "importBookPath"
+    const val localShelfSettings = "localShelfSettings"
     const val uploadRule = "uploadRule"
     const val tocUiUseReplace = "tocUiUseReplace"
     const val tocCountWords = "tocCountWords"
@@ -475,10 +482,14 @@ object PreferKey {
     const val bookshelfShowSourceTags = "bookshelfShowSourceTags"
     const val bookshelfShowWordCount = "bookshelfShowWordCount"
     const val bookshelfShowLatestChapter = "bookshelfShowLatestChapter"
+    const val bookshelfLocationHintMode = "bookshelfLocationHintMode"
+    const val localShelfDateFormat = "localShelfDateFormat"
     const val bookshelfIntroMaxLines = "bookshelfIntroMaxLines"
     const val sliderVibrator = "sliderVibrator"
     const val useNewTocSheet = "useNewTocSheet"
     const val maxLengthWithNoToc = "maxLengthWithNoToc"
+    const val smartTxtTocEnabled = "smartTxtTocEnabled"
+    const val smartTxtTocReevaluateOnChange = "smartTxtTocReevaluateOnChange"
     /** 阅读主题弹窗（背景网格）的列数。 */
     const val themeGridColumns = "themeGridColumns"
     const val selectVibrator = "selectVibrator"

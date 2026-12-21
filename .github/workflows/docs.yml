@@ -18,6 +18,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -46,6 +47,7 @@ jobs:
           path: docs/.vitepress/dist
 
   deploy:
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

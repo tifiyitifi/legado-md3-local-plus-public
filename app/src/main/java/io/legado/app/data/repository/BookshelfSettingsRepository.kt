@@ -8,6 +8,7 @@ import io.legado.app.domain.gateway.BookshelfSettingsGateway
 import io.legado.app.domain.model.LEGACY_DIMENSIONAL_BOOKSHELF_SECTION
 import io.legado.app.domain.model.settings.BookshelfHeaderStyle
 import io.legado.app.domain.model.settings.BookshelfSettings
+import io.legado.app.domain.model.settings.DEFAULT_LOCAL_SHELF_DATE_FORMAT
 import io.legado.app.help.config.AppConfigStore
 import io.legado.app.help.config.compatDsBoolean
 import io.legado.app.help.config.compatDsInt
@@ -90,6 +91,9 @@ internal fun Preferences.toBookshelfSettings() = BookshelfSettings(
     bookshelfGridFixedCoverWidth = compatDsBoolean(PreferKey.bookshelfGridFixedCoverWidth) ?: true,
     bookshelfGridImmersive = compatDsBoolean(PreferKey.bookshelfGridImmersive) ?: false,
     bookshelfSearchActionDirectToSearch = compatDsBoolean(PreferKey.bookshelfSearchActionDirectToSearch) ?: true,
+    bookshelfLocationHintMode = compatDsInt(PreferKey.bookshelfLocationHintMode) ?: 2,
+    localShelfDateFormat = compatDsString(PreferKey.localShelfDateFormat)
+        ?: DEFAULT_LOCAL_SHELF_DATE_FORMAT,
     autoRefreshBook = compatDsBoolean(PreferKey.autoRefresh) ?: false,
     saveTabPosition = compatDsLong(PreferKey.bookshelfSelectedGroupId)
         ?: (rawPrefValue(PreferKey.saveTabPosition) as? Long)
@@ -161,6 +165,8 @@ internal fun BookshelfSettings.toPrefMap(): Map<String, Any?> = mapOf(
     PreferKey.bookshelfGridFixedCoverWidth to bookshelfGridFixedCoverWidth,
     PreferKey.bookshelfGridImmersive to bookshelfGridImmersive,
     PreferKey.bookshelfSearchActionDirectToSearch to bookshelfSearchActionDirectToSearch,
+    PreferKey.bookshelfLocationHintMode to bookshelfLocationHintMode,
+    PreferKey.localShelfDateFormat to localShelfDateFormat,
     PreferKey.autoRefresh to autoRefreshBook,
     PreferKey.bookshelfSelectedGroupId to saveTabPosition,
 )

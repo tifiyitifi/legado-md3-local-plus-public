@@ -130,6 +130,12 @@ class ReadSettingsRepository(
     suspend fun setMaxLengthWithNoToc(value: Int) =
         settingsRepository.putInt(PreferKey.maxLengthWithNoToc, value)
 
+    suspend fun setSmartTxtTocEnabled(value: Boolean) =
+        settingsRepository.putBoolean(PreferKey.smartTxtTocEnabled, value)
+
+    suspend fun setSmartTxtTocReevaluateOnChange(value: Boolean) =
+        settingsRepository.putBoolean(PreferKey.smartTxtTocReevaluateOnChange, value)
+
     suspend fun setSelectVibrator(value: Boolean) =
         settingsRepository.putBoolean(PreferKey.selectVibrator, value)
 
@@ -144,6 +150,9 @@ class ReadSettingsRepository(
 
     suspend fun setReadAloudDetachReminderEnabled(value: Boolean) =
         settingsRepository.putBoolean(PreferKey.readAloudDetachReminderEnabled, value)
+
+    suspend fun setRandomRoamHistoryLimit(value: Int) =
+        settingsRepository.putInt(PreferKey.randomRoamHistoryLimit, value)
 
     suspend fun setSelectText(value: Boolean) =
         settingsRepository.putBoolean(PreferKey.selectText, value)
@@ -407,12 +416,19 @@ class ReadSettingsRepository(
             sliderVibrator = compatDsValue(Keys.SliderVibrator, false),
             useNewTocSheet = compatDsValue(Keys.UseNewTocSheet, true),
             maxLengthWithNoToc = compatDsValue(Keys.MaxLengthWithNoToc, 3000),
+            smartTxtTocEnabled = compatDsValue(Keys.SmartTxtTocEnabled, true),
+            smartTxtTocReevaluateOnChange =
+                compatDsValue(Keys.SmartTxtTocReevaluateOnChange, true),
             themeGridColumns = compatDsValue(Keys.ThemeGridColumns, 4),
             selectVibrator = compatDsValue(Keys.SelectVibrator, false),
             autoChangeSource = compatDsValue(Keys.AutoChangeSource, true),
             autoSuggestDayNight = compatDsValue(Keys.AutoSuggestDayNight, false),
             readingAnchorEnabled = compatDsValue(Keys.ReadingAnchorEnabled, true),
             readAloudDetachReminderEnabled = compatDsValue(Keys.ReadAloudDetachReminderEnabled, false),
+            randomRoamHistoryLimit = compatDsValue(Keys.RandomRoamHistoryLimit, 100),
+            randomRoamPadSlots = compatDsString(Keys.RandomRoamPadSlots.name).orEmpty(),
+            randomRoamPadAppearance =
+                compatDsString(Keys.RandomRoamPadAppearance.name).orEmpty(),
             selectText = compatDsValue(Keys.SelectText, true),
             noAnimScrollPage = compatDsValue(Keys.NoAnimScrollPage, false),
             clickImgWay = compatDsValue(Keys.ClickImgWay, "2"),
@@ -468,7 +484,7 @@ class ReadSettingsRepository(
             readMenuIconItemsPerRow = compatDsValue(Keys.ReadMenuIconItemsPerRow, 5),
             readMenuIconRowCount = compatDsValue(Keys.ReadMenuIconRowCount, 1),
             readMenuBottomCornerRadius = compatDsValue(Keys.ReadMenuBottomCornerRadius, 32),
-            readMenuFloatingBottomBar = compatDsValue(Keys.ReadMenuFloatingBottomBar, true),
+            readMenuFloatingBottomBar = compatDsValue(Keys.ReadMenuFloatingBottomBar, false),
             readMenuTopBarBlurMode = compatDsValue(Keys.ReadMenuTopBarBlurMode, ReadMenuBlurMode.None),
             readMenuBottomBarBlurMode = compatDsValue(Keys.ReadMenuBottomBarBlurMode, ReadMenuBlurMode.None),
             readMenuTopBarLiquidGlassButtons = compatDsValue(Keys.ReadMenuTopBarLiquidGlassButtons, false),
@@ -539,11 +555,17 @@ class ReadSettingsRepository(
         val SliderVibrator = booleanPreferencesKey(PreferKey.sliderVibrator)
         val UseNewTocSheet = booleanPreferencesKey(PreferKey.useNewTocSheet)
         val MaxLengthWithNoToc = intPreferencesKey(PreferKey.maxLengthWithNoToc)
+        val SmartTxtTocEnabled = booleanPreferencesKey(PreferKey.smartTxtTocEnabled)
+        val SmartTxtTocReevaluateOnChange =
+            booleanPreferencesKey(PreferKey.smartTxtTocReevaluateOnChange)
         val SelectVibrator = booleanPreferencesKey(PreferKey.selectVibrator)
         val AutoChangeSource = booleanPreferencesKey(PreferKey.autoChangeSource)
         val AutoSuggestDayNight = booleanPreferencesKey(PreferKey.autoSuggestDayNight)
         val ReadingAnchorEnabled = booleanPreferencesKey(PreferKey.readingAnchorEnabled)
         val ReadAloudDetachReminderEnabled = booleanPreferencesKey(PreferKey.readAloudDetachReminderEnabled)
+        val RandomRoamHistoryLimit = intPreferencesKey(PreferKey.randomRoamHistoryLimit)
+        val RandomRoamPadSlots = stringPreferencesKey(PreferKey.randomRoamPadSlots)
+        val RandomRoamPadAppearance = stringPreferencesKey(PreferKey.randomRoamPadAppearance)
         val SelectText = booleanPreferencesKey(PreferKey.selectText)
         val NoAnimScrollPage = booleanPreferencesKey(PreferKey.noAnimScrollPage)
         val ClickImgWay = stringPreferencesKey(PreferKey.clickImgWay)
@@ -681,10 +703,15 @@ internal fun ReadSettings.toGatewayPrefMap(): Map<String, Any?> = mapOf(
     PreferKey.sliderVibrator to sliderVibrator,
     PreferKey.useNewTocSheet to useNewTocSheet,
     PreferKey.maxLengthWithNoToc to maxLengthWithNoToc,
+    PreferKey.smartTxtTocEnabled to smartTxtTocEnabled,
+    PreferKey.smartTxtTocReevaluateOnChange to smartTxtTocReevaluateOnChange,
     PreferKey.selectVibrator to selectVibrator,
     PreferKey.autoChangeSource to autoChangeSource,
     PreferKey.autoSuggestDayNight to autoSuggestDayNight,
     PreferKey.readingAnchorEnabled to readingAnchorEnabled,
+    PreferKey.randomRoamHistoryLimit to randomRoamHistoryLimit,
+    PreferKey.randomRoamPadSlots to randomRoamPadSlots,
+    PreferKey.randomRoamPadAppearance to randomRoamPadAppearance,
     PreferKey.readAloudDetachReminderEnabled to readAloudDetachReminderEnabled,
     PreferKey.selectText to selectText,
     PreferKey.noAnimScrollPage to noAnimScrollPage,

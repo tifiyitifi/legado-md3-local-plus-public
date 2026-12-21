@@ -10,6 +10,7 @@ import io.legado.app.domain.model.CacheableBook
 import io.legado.app.domain.model.DeletableBook
 import io.legado.app.domain.repository.BookDomainRepository
 import io.legado.app.help.book.isLocal
+import io.legado.app.help.book.isLocalManga
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -44,7 +45,8 @@ class BookDomainRepositoryImpl(
             DeletableBook(
                 bookUrl = book.bookUrl,
                 origin = book.origin,
-                isLocal = book.isLocal
+                isLocal = book.isLocal,
+                sourceIsBookUrl = book.isLocalManga,
             )
         }
     }

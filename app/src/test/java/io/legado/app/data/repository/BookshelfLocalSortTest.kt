@@ -573,7 +573,7 @@ class BookshelfLocalSortTest {
     @Test
     fun `reimporting a single file at the same path rereads size when the stamp is unchanged`() =
         withRepository { database, repository, _ ->
-            val txt = folder.newFile("同路径重导.txt").apply { writeBytes(ByteArray(4)) }
+            val txt = folder.newFile("同路径重导.txt").apply { writeBytes(ByteArray(4) { 'a'.code.toByte() }) }
             val uri = Uri.fromFile(txt)
             val bookUrl = FileDoc.fromUri(uri, false).toString()
             // 预置已导入记录：新建导入要执行文件名规则（依赖 Koin 设置），这里只覆盖已有书籍的重导分支
@@ -586,7 +586,7 @@ class BookshelfLocalSortTest {
             assertEquals(4L, repository.metricsOf(localBooks).await { it[bookUrl] == 4L }[bookUrl])
 
             // 替换同一路径的 TXT 后重导：校验戳不变，仍须按书籍失效并重读
-            txt.writeBytes(ByteArray(16))
+            txt.writeBytes(ByteArray(16) { 'a'.code.toByte() })
             delay(350)
             assertEquals(4L, repository.metricsOf(localBooks).first()[bookUrl])
             LocalBook.importFiles(uri)

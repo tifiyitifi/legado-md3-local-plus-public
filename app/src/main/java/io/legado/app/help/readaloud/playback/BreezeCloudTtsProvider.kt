@@ -62,8 +62,14 @@ internal object BreezeCloudTtsOptions {
             return BreezeCustomVoiceEntry(id, suffixAlias)
         }
         val separatorIndex = findAliasSeparatorIndex(trimmed)
-        if (separatorIndex <= 0 || separatorIndex >= trimmed.lastIndex) {
+        if (separatorIndex < 0) {
             return BreezeCustomVoiceEntry(id = normalizeVoiceIdToken(trimmed))
+        }
+        // 悬空分隔符（如 "voc_abc=" 或 ":voc_abc"）只去掉分隔符本身，不能把 "=" 留在 id 里。
+        if (separatorIndex == 0 || separatorIndex == trimmed.lastIndex) {
+            val token = trimmed.substring(0, separatorIndex)
+                .ifBlank { trimmed.substring(separatorIndex + 1) }
+            return BreezeCustomVoiceEntry(id = normalizeVoiceIdToken(token))
         }
         val left = trimmed.substring(0, separatorIndex).trim()
         val right = trimmed.substring(separatorIndex + 1).trim()
@@ -82,7 +88,7 @@ internal object BreezeCloudTtsOptions {
     private fun findAliasSeparatorIndex(value: String): Int {
         if (FISH_MODEL_URL_REGEX.containsMatchIn(value)) return -1
         val equalsIndex = value.indexOf('=')
-        if (equalsIndex > 0) return equalsIndex
+        if (equalsIndex >= 0) return equalsIndex
         for (i in value.indices) {
             val ch = value[i]
             if (ch == '：') return i
@@ -162,6 +168,23 @@ internal object BreezeCloudTtsOptions {
             root.add(KEY_CUSTOM_VOICES, array)
         }
         return if (root.entrySet().isEmpty()) "{}" else root.toString()
+    }
+
+    /**
+     * 保存引擎时合并手写音色文本与原始 options JSON。
+     *
+     * 文本区为空且旧引擎本来就没有可编辑的音色条目时保持原 JSON 不变：新建引擎的文本区
+     * 默认是空的，用户可能直接把 `custom_voices` 写进了 options JSON；此时若照常重写，
+     * 会把刚粘贴的音色静默删掉。编辑已有音色引擎时清空文本区才视为“删除音色”。
+     */
+    fun resolveEngineOptions(
+        optionsJson: String,
+        customVoicesText: String,
+        hadEditorCustomVoices: Boolean,
+    ): String {
+        val fallback = optionsJson.trim().ifBlank { "{}" }
+        if (customVoicesText.isBlank() && !hadEditorCustomVoices) return fallback
+        return updateCustomVoices(fallback, customVoicesText)
     }
 
     internal fun parseJsonObjectOrNull(json: String): JsonObject? =

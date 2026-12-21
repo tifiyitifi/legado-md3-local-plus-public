@@ -19,6 +19,7 @@ import io.legado.app.domain.gateway.ImportBookSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.model.settings.ImportBookSettings
 import io.legado.app.domain.model.settings.OtherSettings
+import io.legado.app.help.book.BookLocation
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.ui.widget.components.list.InteractionState
 import io.legado.app.ui.widget.components.list.ListUiState
@@ -195,12 +196,17 @@ class ImportBookViewModel(
         repository.flowLocalBooks(),
         importBookSettingsGateway.settings,
     ) { state, localBooks, settings ->
-        val localFileNames = localBooks.asSequence().map { it.originName }.toSet()
+        // 用文件位置身份而不是文件名判断「已在书架」：同名文件在不同目录是两本书，
+        // 按文件名会把另一本误标成已导入。
+        val localIdentities = localBooks.asSequence()
+            .mapNotNull { BookLocation.identity(it.bookUrl) }
+            .toHashSet()
 
         val docs = state.sourceDocs.map { fileDoc ->
             ImportBook(
                 file = fileDoc,
-                isOnBookShelf = !fileDoc.isDir && fileDoc.name in localFileNames
+                isOnBookShelf = !fileDoc.isDir &&
+                    BookLocation.identity(fileDoc.toString())?.let { it in localIdentities } == true
             )
         }
 

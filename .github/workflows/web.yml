@@ -17,6 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    if: ${{ github.repository == 'HapeLee/legado-with-MD3' }}
 
     steps:
       - name: Checkout

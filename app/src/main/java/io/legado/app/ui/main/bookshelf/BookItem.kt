@@ -82,7 +82,11 @@ import kotlinx.collections.immutable.ImmutableList
 @Composable
 fun BookshelfGridItem(
     cover: @Composable (Modifier) -> Unit,
-    title: String,
+    /**
+     * 卡片标题；传 `null` 表示调用方自己把书名排进封面内容里（本地书库卡片就是这样），
+     * 避免封面内外重复显示同一个书名。
+     */
+    title: String?,
     gridStyle: Int,
     /**
      * 沉浸网格：封面贴边排布，去掉卡片内边距与圆角，并忽略固定封面宽度（铺满列宽）。
@@ -96,6 +100,8 @@ fun BookshelfGridItem(
     titleMaxLines: Int = 2,
     coverShadow: Boolean = false,
     accessibilityLabel: String? = null,
+    /** 封面上的标题需要给右下角角标留出的空间。 */
+    titleEndPadding: Dp = 0.dp,
     /** null = 铺满列宽（封面尺寸随列数变化）；非 null = 固定宽度，列宽不足时被压缩。 */
     coverWidth: Int? = null,
     onClick: () -> Unit,
@@ -110,7 +116,7 @@ fun BookshelfGridItem(
             .clip(containerShape)
             .then(if (isSelected) Modifier.background(LegadoTheme.colorScheme.secondaryContainer) else Modifier)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
-            .bookshelfItemSemantics(accessibilityLabel ?: title, isSelected)
+            .bookshelfItemSemantics(accessibilityLabel ?: title.orEmpty(), isSelected)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -126,7 +132,7 @@ fun BookshelfGridItem(
                 cover = cover,
                 immersive = immersive,
             ) {
-                if (gridStyle == 1) {
+                if (gridStyle == 1 && title != null) {
                     AppText(
                         text = title,
                         style = (if (titleSmallFont) LegadoTheme.typography.labelSmall else LegadoTheme.typography.labelMedium).copy(
@@ -134,7 +140,7 @@ fun BookshelfGridItem(
                             shadow = Shadow(color = Color.Black.copy(alpha = 0.5f), blurRadius = 4f)
                         ),
                         textAlign = if (titleCenter) TextAlign.Center else TextAlign.Start,
-                        maxLines = 2,
+                        maxLines = titleMaxLines.coerceAtLeast(1),
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -147,11 +153,16 @@ fun BookshelfGridItem(
                                     )
                                 )
                             )
-                            .padding(all = 4.dp)
+                            .padding(
+                                start = 4.dp,
+                                end = 4.dp + titleEndPadding,
+                                bottom = 4.dp,
+                                top = 4.dp,
+                            )
                     )
                 }
             }
-            if (gridStyle == 0) {
+            if (gridStyle == 0 && title != null) {
                 AppText(
                     text = title,
                     style = if (titleSmallFont) LegadoTheme.typography.labelSmall else LegadoTheme.typography.labelMedium,
@@ -805,12 +816,8 @@ fun BookItem(
     } else {
         null
     }
-    val matchedSourceLabel = if (
-        isSearchMode &&
-        searchKey.isNotBlank() &&
-        book.originName.contains(searchKey, ignoreCase = true)
-    ) {
-        book.originName
+    val matchedSourceLabel = if (isSearchMode) {
+        searchMatchedSourceLabel(searchKey, book.originName)
     } else {
         null
     }
@@ -846,7 +853,13 @@ fun BookItem(
                 leftBottomText = if (locked) {
                     null
                 } else {
-                    matchedSourceLabel ?: seriesLabel ?: bookTypeLabel
+                    // 能区分同名书的路径最有用；其次是类型标签；只是父目录基线时
+                    // 让位给类型，避免把「音频/漫画」这类信息挤掉。
+                    matchedSourceLabel
+                        ?: seriesLabel
+                        ?: bookUi.pathHint?.takeIf { it.distinguishes }?.text
+                        ?: bookTypeLabel
+                        ?: bookUi.pathHint?.text
                 },
                 showLoadingPlaceholder = true,
                 // 模糊与"已隐藏"叠加层都交给封面组件在**共享元素节点内部**渲染。
@@ -872,6 +885,7 @@ fun BookItem(
         author = book.author,
         unreadText?.let { "$it ${stringResource(R.string.is_unread)}" },
         if (isUpdating) stringResource(R.string.loading) else null,
+        bookUi.pathHint?.text,
         book.durChapterTitle,
         book.latestChapterTitle,
         matchedSourceLabel,
@@ -919,11 +933,12 @@ fun BookItem(
                 )
             }
         } else null,
-        subTitle = if (locked) null else if (isCompact) {
-            stringResource(R.string.author_read, book.author, unreadCount)
-        } else {
-            book.author
-        },
+        subTitle = if (locked) null else buildList {
+            add(if (isCompact) stringResource(R.string.author_read, book.author, unreadCount) else book.author)
+            // 位置提示并进副标题：这一行在列表/紧凑模式下始终存在，
+            // 不会像标签行那样受「显示简介」开关影响。
+            bookUi.pathHint?.text?.let(::add)
+        }.filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null },
         desc = if (locked) "" else book.durChapterTitle ?: "",
         // 锁定态什么都不铺：不显示比"假装有内容"的占位条更干净
         columnContent = if (locked) {

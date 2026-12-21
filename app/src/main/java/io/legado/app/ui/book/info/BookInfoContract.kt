@@ -102,6 +102,13 @@ data class BookInfoBookUi(
     val durChapterPos: Int,
     val remark: String?,
     val intro: String?,
+    /**
+     * 本地书的完整可读位置（源路径或 SAF 路径）；在线书为 null。
+     *
+     * 与 [originName] 分开：[originName] 还参与 `isEpub/isPdf` 等格式判定和文件重定位，
+     * 不能拿来展示路径。
+     */
+    val locationPath: String? = null,
 ) {
     fun toConflictSummary(): ConflictBookSummary = ConflictBookSummary(
         bookUrl = bookUrl,

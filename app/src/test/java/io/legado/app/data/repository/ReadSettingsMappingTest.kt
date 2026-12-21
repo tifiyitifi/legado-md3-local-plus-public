@@ -7,7 +7,6 @@ import io.legado.app.domain.model.settings.ReadSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.reflect.full.primaryConstructor
 
@@ -34,11 +33,11 @@ class ReadSettingsMappingTest {
     }
 
     @Test
-    fun `gateway 持久化映射覆盖 ReadSettings 全部 120 个字段`() {
+    fun `gateway 持久化映射覆盖 ReadSettings 全部 125 个字段`() {
         val actualKeys = ReadSettings().toGatewayPrefMap().keys
         val expectedKeys = ReadSettings().expectedGatewayPrefMap().keys
 
-        assertEquals(120, actualKeys.size)
+        assertEquals(125, actualKeys.size)
         assertEquals(expectedKeys, actualKeys)
     }
 
@@ -113,7 +112,7 @@ class ReadSettingsMappingTest {
         assertEquals("0", settings.showBrightnessView)
         assertEquals(1, settings.readBarStyle)
         assertFalse(settings.readMenuIconShowText)
-        assertTrue(settings.readMenuFloatingBottomBar)
+        assertFalse(settings.readMenuFloatingBottomBar)
         assertEquals(ReadMenuBlurStyle.Solid, settings.readMenuTopBarBlurStyle)
         assertEquals(85, settings.readMenuBlurAlpha)
         assertEquals(1, settings.readMenuBorderWidth)
@@ -163,6 +162,8 @@ private fun readSettingsMappingSamples(): List<ReadSettings> {
         tocCountWords = false,
         useNewTocSheet = false,
         maxLengthWithNoToc = 3000,
+        smartTxtTocEnabled = false,
+        smartTxtTocReevaluateOnChange = true,
         readStyleSelect = 1007,
         themeGridColumns = 6,
         comicStyleSelect = 1008,
@@ -246,6 +247,9 @@ private fun readSettingsMappingSamples(): List<ReadSettings> {
         base.copy(autoSuggestDayNight = true),
         base.copy(readingAnchorEnabled = false),
         base.copy(readAloudDetachReminderEnabled = true),
+        base.copy(randomRoamHistoryLimit = 42),
+        base.copy(randomRoamPadSlots = "this_book;shelf_random;close;-;-;-;-;-;-"),
+        base.copy(randomRoamPadAppearance = "true;0.2;2;gradient;3;pad"),
         base.copy(selectText = false),
         base.copy(noAnimScrollPage = true),
         base.copy(optimizeRender = true),
@@ -297,6 +301,9 @@ private fun ReadSettings.expectedGatewayPrefMap(): Map<String, Any?> = mapOf(
     PreferKey.autoSuggestDayNight to autoSuggestDayNight,
     PreferKey.readingAnchorEnabled to readingAnchorEnabled,
     PreferKey.readAloudDetachReminderEnabled to readAloudDetachReminderEnabled,
+    PreferKey.randomRoamHistoryLimit to randomRoamHistoryLimit,
+    PreferKey.randomRoamPadSlots to randomRoamPadSlots,
+    PreferKey.randomRoamPadAppearance to randomRoamPadAppearance,
     PreferKey.selectText to selectText,
     PreferKey.noAnimScrollPage to noAnimScrollPage,
     PreferKey.clickImgWay to clickImgWay,
@@ -320,6 +327,8 @@ private fun ReadSettings.expectedGatewayPrefMap(): Map<String, Any?> = mapOf(
     PreferKey.tocCountWords to tocCountWords,
     PreferKey.useNewTocSheet to useNewTocSheet,
     PreferKey.maxLengthWithNoToc to maxLengthWithNoToc,
+    PreferKey.smartTxtTocEnabled to smartTxtTocEnabled,
+    PreferKey.smartTxtTocReevaluateOnChange to smartTxtTocReevaluateOnChange,
     PreferKey.readUrlOpenInBrowser to readUrlInBrowser,
     PreferKey.readStyleSelect to readStyleSelect,
     PreferKey.themeGridColumns to themeGridColumns,

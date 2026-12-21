@@ -147,6 +147,7 @@
 	<string-array name="progress_bar_behavior_title">
 		<item>@string/adjust_chapter_page</item>
 		<item>@string/adjust_chapter_index</item>
+		<item>@string/adjust_whole_book_progress</item>
 	</string-array>
 
 	<string-array name="bookmark_badge_position_title">

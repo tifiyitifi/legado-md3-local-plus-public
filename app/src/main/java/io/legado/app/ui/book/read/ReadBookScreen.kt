@@ -1,7 +1,18 @@
 package io.legado.app.ui.book.read
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BookmarkRemove
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,9 +23,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
@@ -50,6 +65,7 @@ import io.legado.app.ui.book.read.sheet.ToolButtonConfigSheet
 import io.legado.app.ui.book.read.sheet.UnderlineConfigSheet
 import io.legado.app.ui.book.readaloud.player.ReadAloudPlayerViewModel
 import io.legado.app.ui.dict.DictSheet
+import io.legado.app.ui.theme.LegadoTheme
 import io.legado.app.ui.widget.components.FontFolderState
 import io.legado.app.ui.widget.components.FontSelectSheet
 import io.legado.app.ui.widget.components.alert.AppAlertDialog
@@ -59,6 +75,7 @@ import io.legado.app.ui.widget.components.changeSource.ChangeSourceSheet
 import io.legado.app.ui.widget.components.checkBox.CheckboxItem
 import io.legado.app.ui.widget.components.log.AppLogSheet
 import io.legado.app.ui.widget.components.modalBottomSheet.AppModalBottomSheet
+import io.legado.app.ui.widget.components.text.AppText
 import io.legado.app.utils.openUrl
 import io.legado.app.utils.toastOnUi
 import kotlinx.coroutines.flow.collectLatest
@@ -161,6 +178,9 @@ fun ReadBookScreen(
     val payDialog = state.activeDialog as? ReadBookDialog.ConfirmChapterPay
     val addToBookshelfDialog = state.activeDialog as? ReadBookDialog.ConfirmAddToBookshelf
     val retranslateDialog = state.activeDialog as? ReadBookDialog.ConfirmRetranslate
+    val removeFromShelfDialog = state.activeDialog as? ReadBookDialog.ConfirmRemoveFromShelf
+    val deleteBookDialog = state.activeDialog as? ReadBookDialog.ConfirmDeleteBook
+    val bookManageDialog = state.activeDialog as? ReadBookDialog.BookManage
     val readRecordAliasDialog = state.activeDialog as? ReadBookDialog.ReadRecordAliasConflict
     val externalUrlDialog = state.activeDialog as? ReadBookDialog.ConfirmOpenExternalUrl
     val context = LocalContext.current
@@ -295,6 +315,68 @@ fun ReadBookScreen(
             onIntent(ReadBookIntent.DismissDialog)
             onIntent(ReadBookIntent.RetranslateCurrentChapter)
         },
+        dismissText = stringResource(R.string.cancel),
+        onDismiss = { onIntent(ReadBookIntent.DismissDialog) },
+    )
+    AppAlertDialog(
+        show = bookManageDialog != null,
+        onDismissRequest = { onIntent(ReadBookIntent.DismissDialog) },
+        title = stringResource(R.string.read_manage_book_title),
+        content = bookManageDialog?.let { dialog ->
+            {
+                BookManageChoices(
+                    dialog = dialog,
+                    onRemove = {
+                        onIntent(
+                            ReadBookIntent.ConfirmRemoveFromShelf(dialog.fromLocalShelf)
+                        )
+                    },
+                    onDelete = { onIntent(ReadBookIntent.ConfirmDeleteBook) },
+                )
+            }
+        },
+        dismissText = stringResource(R.string.cancel),
+        onDismiss = { onIntent(ReadBookIntent.DismissDialog) },
+    )
+    AppAlertDialog(
+        show = removeFromShelfDialog != null,
+        onDismissRequest = { onIntent(ReadBookIntent.DismissDialog) },
+        title = stringResource(R.string.read_remove_from_shelf_title),
+        text = stringResource(
+            if (removeFromShelfDialog?.fromLocalShelf == true) {
+                R.string.read_remove_from_shelf_message_local_shelf
+            } else {
+                R.string.read_remove_from_shelf_message
+            },
+            removeFromShelfDialog?.bookName.orEmpty(),
+        ),
+        confirmText = stringResource(R.string.ok),
+        onConfirm = {
+            onIntent(
+                ReadBookIntent.ConfirmRemoveFromShelf(
+                    removeFromShelfDialog?.fromLocalShelf == true
+                )
+            )
+        },
+        dismissText = stringResource(R.string.cancel),
+        onDismiss = { onIntent(ReadBookIntent.DismissDialog) },
+    )
+    AppAlertDialog(
+        show = deleteBookDialog != null,
+        onDismissRequest = { onIntent(ReadBookIntent.DismissDialog) },
+        title = stringResource(R.string.read_delete_book_title),
+        text = stringResource(
+            when {
+                deleteBookDialog?.fromLocalShelf == true ->
+                    R.string.read_delete_book_message_local
+                deleteBookDialog?.isLocal == true ->
+                    R.string.read_delete_book_message_local_only
+                else -> R.string.read_delete_book_message_online
+            },
+            deleteBookDialog?.bookName.orEmpty(),
+        ),
+        confirmText = stringResource(R.string.ok),
+        onConfirm = { onIntent(ReadBookIntent.ConfirmDeleteBook) },
         dismissText = stringResource(R.string.cancel),
         onDismiss = { onIntent(ReadBookIntent.DismissDialog) },
     )
@@ -563,6 +645,9 @@ private fun ReadBookSheetContent(
             show = visibleState.findSheet<ReadBookSheet.ToolButtonConfig>() != null,
             items = state.menuConfig.bottomBarButtons,
             customIcons = state.menuConfig.readMenuCustomIcons,
+            chapterNav = state.menuConfig.chapterNav,
+            progressSlotIds = state.menuConfig.progressBarButtons,
+            presets = state.menuConfig.bottomBarPresets,
             onDismissRequest = dismissSheet(visibleState.findSheet<ReadBookSheet.ToolButtonConfig>()),
             onIntent = onIntent,
         )
@@ -1015,6 +1100,95 @@ private fun ReadBookSheetContent(
                 // Sheets using AppModalBottomSheet are composed unconditionally above
                 else -> {}
             }
+        }
+    }
+}
+
+/**
+ * 合并后的书籍管理选择：一次列出「移出书架」「彻底删除」和各自后果。
+ *
+ * 选择框本身就是确认——选中直接执行，不再叠第二层弹窗（旧的两个独立按钮仍保留原确认流程）。
+ */
+@Composable
+private fun BookManageChoices(
+    dialog: ReadBookDialog.BookManage,
+    onRemove: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+    ) {
+        if (dialog.inBookshelf) {
+            BookManageChoiceRow(
+                title = stringResource(R.string.read_menu_remove_from_shelf),
+                description = stringResource(
+                    if (dialog.fromLocalShelf) {
+                        R.string.read_manage_remove_desc_local_shelf
+                    } else {
+                        R.string.read_manage_remove_desc
+                    }
+                ),
+                icon = Icons.Default.BookmarkRemove,
+                onClick = onRemove,
+            )
+        }
+        BookManageChoiceRow(
+            title = stringResource(R.string.read_menu_delete_book),
+            description = stringResource(
+                when {
+                    dialog.fromLocalShelf -> R.string.read_manage_delete_desc_local
+                    dialog.isLocal -> R.string.read_manage_delete_desc_local_only
+                    else -> R.string.read_manage_delete_desc_online
+                }
+            ),
+            icon = Icons.Default.DeleteForever,
+            destructive = true,
+            onClick = onDelete,
+        )
+    }
+}
+
+@Composable
+private fun BookManageChoiceRow(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    destructive: Boolean = false,
+) {
+    val contentColor = if (destructive) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(24.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            AppText(
+                text = title,
+                style = LegadoTheme.typography.bodyMedium,
+                color = contentColor,
+            )
+            AppText(
+                text = description,
+                style = LegadoTheme.typography.labelSmall,
+                color = LegadoTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

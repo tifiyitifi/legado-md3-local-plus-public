@@ -417,7 +417,9 @@ object BackupConfig {
         PreferKey.bookshelfShowSourceTags,
         PreferKey.bookshelfShowWordCount,
         PreferKey.bookshelfShowLatestChapter,
-        PreferKey.bookshelfIntroMaxLines
+        PreferKey.bookshelfIntroMaxLines,
+        PreferKey.bookshelfLocationHintMode,
+        PreferKey.localShelfDateFormat,
     )
 
     private val mangaPrefKeys = arrayOf(

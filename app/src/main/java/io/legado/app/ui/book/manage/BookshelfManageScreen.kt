@@ -75,9 +75,11 @@ import io.legado.app.data.entities.BookSourcePart
 import io.legado.app.domain.usecase.BatchChangeSourcePreviewItem
 import io.legado.app.domain.usecase.BatchChangeSourcePreviewStatus
 import io.legado.app.domain.usecase.ChangeSourceMigrationOptions
+import io.legado.app.help.book.BookLocation
 import io.legado.app.help.book.getExportFileName
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isImage
+import io.legado.app.help.book.localLocationHints
 import io.legado.app.domain.model.manga.MangaExportFormat
 import io.legado.app.feature.bookexport.BookExportOptions
 import io.legado.app.help.book.tryParesExportFileName
@@ -128,6 +130,7 @@ import io.legado.app.utils.FileDoc
 import io.legado.app.utils.checkWrite
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.move
+import io.legado.app.utils.SearchTokens
 import io.legado.app.utils.startService
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.verificationField
@@ -238,16 +241,25 @@ private fun BookshelfManageScreen(
             }
         }
     }
-    val filteredBooks = remember(state.books, searchKey, isSearchMode, groupNameResolver) {
-        if (!isSearchMode || searchKey.isBlank()) {
+    // 位置提示按完整列表计算，再用于过滤：搜索不应该改变提示的深度。
+    val locationHints = remember(state.books, state.locationHintMode) {
+        state.books.localLocationHints(
+            BookLocation.LocationHintMode.fromStorage(state.locationHintMode)
+        )
+    }
+    val filteredBooks = remember(state.books, searchKey, isSearchMode, groupNameResolver, locationHints) {
+        val tokens = SearchTokens.of(searchKey)
+        if (!isSearchMode || tokens.isEmpty()) {
             state.books
         } else {
-            val key = searchKey.trim()
             state.books.filter { book ->
-                book.name.contains(key, true) ||
-                        book.getRealAuthor().contains(key, true) ||
-                        book.originName.contains(key, true) ||
-                        groupNameResolver(book).contains(key, true)
+                tokens.all { token ->
+                    book.name.contains(token, true) ||
+                            book.getRealAuthor().contains(token, true) ||
+                            book.originName.contains(token, true) ||
+                            locationHints[book.bookUrl]?.contains(token, true) == true ||
+                            groupNameResolver(book).contains(token, true)
+                }
             }
         }
     }
@@ -638,7 +650,15 @@ private fun BookshelfManageScreen(
                                     )
                                     AppText(
                                         modifier = Modifier.padding(horizontal = 4.dp),
-                                        text = "${groupNameResolver(book)} | ${book.originName.ifBlank { book.origin }}",
+                                        text = buildString {
+                                            append(groupNameResolver(book))
+                                            append(" | ")
+                                            append(book.originName.ifBlank { book.origin })
+                                            locationHints[book.bookUrl]?.let {
+                                                append(" · ")
+                                                append(it)
+                                            }
+                                        },
                                         style = LegadoTheme.typography.labelSmallEmphasized.copy(color = LegadoTheme.colorScheme.primary)
                                     )
                                     if (exportMsg != null) {

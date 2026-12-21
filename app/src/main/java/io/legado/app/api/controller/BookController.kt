@@ -7,7 +7,9 @@ import com.bumptech.glide.Glide
 import com.google.gson.JsonParser
 import io.legado.app.R
 import io.legado.app.api.ReturnData
+import io.legado.app.constant.AppLog
 import io.legado.app.api.ReaderWebChapter
+import io.legado.app.domain.gateway.LocalShelfBookIndexGateway
 import io.legado.app.domain.gateway.ReadAloudSettingsGateway
 import io.legado.app.feature.reader.core.source.ReaderChapterSourceParser
 import io.legado.app.feature.reader.platform.AndroidReaderHtmlSemanticTextResolver
@@ -46,6 +48,9 @@ import java.util.concurrent.TimeUnit
 object BookController {
 
     private val bookshelfGateway by lazy { GlobalContext.get().get<BookshelfSettingsGateway>() }
+    private val localShelfBookIndexGateway by lazy {
+        GlobalContext.get().get<LocalShelfBookIndexGateway>()
+    }
 
     private lateinit var book: Book
     private var bookSource: BookSource? = null
@@ -270,6 +275,15 @@ object BookController {
         val returnData = ReturnData()
         GSON.fromJsonObject<Book>(postData).getOrNull()?.let { book ->
             book.delete()
+            runCatching {
+                runBlocking {
+                    localShelfBookIndexGateway.onBookRemoved(
+                        bookUrl = book.bookUrl,
+                        deleteOriginal = false,
+                        sourceIsBookUrl = book.isLocalManga,
+                    )
+                }
+            }.onFailure { AppLog.put("同步本地书库索引失败: ${book.bookUrl}", it) }
             return returnData.setData("")
         }
         return returnData.setErrorMsg("格式不对")

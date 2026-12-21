@@ -63,6 +63,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GridView
@@ -119,10 +120,19 @@ import io.legado.app.core.ui.bookshelf.BookshelfHeaderBook
 import io.legado.app.core.ui.bookshelf.diagonalBookshelfHeaderHeight
 import io.legado.app.core.ui.bookshelf.dimensionalBookshelfHeight
 import io.legado.app.core.ui.bookshelf.rememberDiagonalHeaderViewportHeight
+import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.domain.model.PrivateUnlockTarget
 import io.legado.app.domain.model.settings.BookshelfHeaderStyle
 import io.legado.app.help.security.BiometricUnlockLauncher
+import io.legado.app.localplus.localshelf.LocalShelfGroup
+import io.legado.app.localplus.localshelf.LocalShelfIntent
+import io.legado.app.localplus.localshelf.LocalShelfTabHost
+import io.legado.app.localplus.localshelf.LocalShelfUiState
+import io.legado.app.localplus.localshelf.LocalShelfViewModel
+import io.legado.app.localplus.localshelf.components.LocalShelfConfigSection
+import io.legado.app.localplus.localshelf.handleLocalShelfMenuAction
+import io.legado.app.localplus.localshelf.localShelfMenuActions
 import io.legado.app.ui.book.group.GroupEditSheet
 import io.legado.app.ui.book.info.GroupSelectSheet
 import io.legado.app.ui.main.bookCoverSharedElementKey
@@ -193,10 +203,13 @@ import sh.calvin.reorderable.rememberReorderableLazyGridState
 @Composable
 fun BookshelfRouteScreen(
     viewModel: BookshelfViewModel = koinViewModel(),
+    localShelfViewModel: LocalShelfViewModel = koinViewModel(),
     scrollToTopRequest: Long = 0L,
     onScrollToTopRequestHandled: (Long) -> Unit = {},
     onBookClick: (BookShelfItem, String?) -> Unit,
     onBookLongClick: (book: BookShelfItem, sharedCoverKey: String?) -> Unit,
+    /** 本地书库完成物化后按普通书架同一套 Nav3 路由打开，避免重新拉起 Activity。 */
+    onOpenLocalBook: (Book) -> Unit,
     onNavigateToSearch: (String) -> Unit,
     onNavigateToRemoteImport: () -> Unit,
     onNavigateToLocalImport: () -> Unit,
@@ -206,6 +219,7 @@ fun BookshelfRouteScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val localShelfState by localShelfViewModel.uiState.collectAsStateWithLifecycle()
     val allGroups by viewModel.allGroupsFlow.collectAsStateWithLifecycle()
     // 打开书籍会立刻把最后阅读时间落库，排序随之变化：退场动画期间若让书架跟着重排，
     // 正参与共享转场的封面会和它所在的格子错位。因此只在「转场目标是离开书架」时渲染
@@ -225,12 +239,15 @@ fun BookshelfRouteScreen(
     BookshelfScreen(
         uiState = if (isLeavingShelf) leavingShelfState ?: state else state,
         onIntent = viewModel::onIntent,
+        localShelfViewModel = localShelfViewModel,
+        localShelfState = localShelfState,
         effects = viewModel.effects,
         allGroups = allGroups,
         scrollToTopRequest = scrollToTopRequest,
         onScrollToTopRequestHandled = onScrollToTopRequestHandled,
         onBookClick = onBookClick,
         onBookLongClick = onBookLongClick,
+        onOpenLocalBook = onOpenLocalBook,
         onNavigateToSearch = onNavigateToSearch,
         onNavigateToRemoteImport = onNavigateToRemoteImport,
         onNavigateToLocalImport = onNavigateToLocalImport,
@@ -250,12 +267,16 @@ fun BookshelfRouteScreen(
 fun BookshelfScreen(
     uiState: BookshelfUiState,
     onIntent: (BookshelfIntent) -> Unit,
+    localShelfViewModel: LocalShelfViewModel,
+    localShelfState: LocalShelfUiState,
     effects: kotlinx.coroutines.flow.Flow<BookshelfEffect>,
     allGroups: List<io.legado.app.data.entities.BookGroup>,
     scrollToTopRequest: Long = 0L,
     onScrollToTopRequestHandled: (Long) -> Unit = {},
     onBookClick: (BookShelfItem, String?) -> Unit,
     onBookLongClick: (book: BookShelfItem, sharedCoverKey: String?) -> Unit,
+    /** 本地书库完成物化后按普通书架同一套 Nav3 路由打开，避免重新拉起 Activity。 */
+    onOpenLocalBook: (Book) -> Unit,
     onNavigateToSearch: (String) -> Unit,
     onNavigateToRemoteImport: () -> Unit,
     onNavigateToLocalImport: () -> Unit,
@@ -267,11 +288,41 @@ fun BookshelfScreen(
 ) {
     val scope = rememberCoroutineScope()
 
+    val isLocalTab = LocalShelfGroup.isLocalShelf(uiState.selectedGroupId)
+    val localShelfGridState = rememberLazyGridState()
+    val localScan = localShelfState.scan
+    val localSubtitle = when {
+        localScan?.running == true && localScan.paused -> stringResource(
+            R.string.localplus_local_shelf_scan_paused
+        )
+
+        localScan?.running == true -> stringResource(
+            R.string.localplus_local_shelf_scanning,
+            localScan.currentPath.ifBlank { localScan.sourceName },
+        )
+
+        else -> stringResource(R.string.localplus_local_shelf_count, localShelfState.total)
+    }
+    LaunchedEffect(isLocalTab) {
+        if (isLocalTab && uiState.isEditMode) {
+            onIntent(BookshelfIntent.ExitEditMode)
+        }
+    }
+
     ReportDrawnWhen { !uiState.isInitialLoading }
 
     val clipboardManager = LocalClipboard.current
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    // 本地书库的打开动作放在 pager 外层消费：点击后该页面会立刻被移出组合，
+    // 若留在 tab host 里收集一次性 effect，导航可能丢失。
+    // 物化完成后仍走 Nav3 应用内路由；重新拉起 Activity 会依赖 onNewIntent 投递，
+    // 与普通书架的行为不一致。
+    LaunchedEffect(localShelfState.pendingOpenBook) {
+        val pending = localShelfState.pendingOpenBook ?: return@LaunchedEffect
+        localShelfViewModel.onIntent(LocalShelfIntent.AcknowledgeOpenBook)
+        onOpenLocalBook(pending.book)
+    }
     // 资源串在 composable 作用域内解析：LocalContext.current.getString 不感知配置变化，
     // 语言/字体缩放切换后可能拿到过期值（LocalContextGetResourceValueCall）。
     val unlockTitle = stringResource(R.string.private_unlock_title)
@@ -541,7 +592,7 @@ fun BookshelfScreen(
 
     val currentGroupName = uiState.currentGroupName
 
-    PredictiveBackHandler(enabled = bookGroupStyle == 2 && !isInFolderRoot && !isEditMode) { progress ->
+    PredictiveBackHandler(enabled = bookGroupStyle == 2 && !isInFolderRoot && !isEditMode && !isLocalTab) { progress ->
         try {
             progress.collect { backEvent ->
                 transitionState.seekTo(backEvent.progress, targetState = true)
@@ -603,14 +654,20 @@ fun BookshelfScreen(
         )
     }
     val onSearchClick = {
-        if (uiState.settings.bookshelfSearchActionDirectToSearch) {
+        if (isLocalTab) {
+            localShelfViewModel.onIntent(
+                LocalShelfIntent.SetSearchActive(!localShelfState.isSearch)
+            )
+        } else if (uiState.settings.bookshelfSearchActionDirectToSearch) {
             onNavigateToSearch(uiState.searchKey.trim())
         } else {
             toggleShelfFilter()
         }
     }
     val onAlternateSearch = {
-        if (uiState.settings.bookshelfSearchActionDirectToSearch) {
+        if (isLocalTab) {
+            Unit
+        } else if (uiState.settings.bookshelfSearchActionDirectToSearch) {
             toggleShelfFilter()
         } else {
             onNavigateToSearch(uiState.searchKey.trim())
@@ -712,55 +769,87 @@ fun BookshelfScreen(
         topBar = {
             val bookshelfTopBarActions: @Composable RowScope.() -> Unit = {
                     if (!isEditMode) {
-                        val moreActions = buildList {
-                            if (showAlternateSearchInMenu) {
-                                val searchFirst = uiState.settings.bookshelfSearchActionDirectToSearch
-                                add(
-                                    AppAction(
-                                        id = "alternate_search",
-                                        label = stringResource(
-                                            if (searchFirst) R.string.bookshelf_filter else R.string.search
-                                        ),
-                                        icon = AppIcons.leadingOrNull(
-                                            if (searchFirst) AppIcons.Filter else AppIcons.Search
-                                        ),
+                        // 布局入口固定放在搜索和更多之间：本地书库与普通书架同一入口，
+                        // 点开直接是当前标签对应的设置面板。
+                        TopBarActionButton(
+                            onClick = {
+                                onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.ConfigSheet))
+                            },
+                            imageVector = Icons.Default.GridView,
+                            contentDescription = stringResource(R.string.layout_setting),
+                        )
+                        val moreActions: ImmutableList<AppAction> = if (isLocalTab) {
+                            localShelfMenuActions(localShelfState)
+                        } else {
+                            buildList {
+                                if (showAlternateSearchInMenu) {
+                                    val searchFirst = uiState.settings.bookshelfSearchActionDirectToSearch
+                                    add(
+                                        AppAction(
+                                            id = "alternate_search",
+                                            label = stringResource(
+                                                if (searchFirst) R.string.bookshelf_filter else R.string.search
+                                            ),
+                                            icon = AppIcons.leadingOrNull(
+                                                if (searchFirst) AppIcons.Filter else AppIcons.Search
+                                            ),
+                                        )
                                     )
-                                )
-                            }
-                            add(AppAction("add_remote", stringResource(R.string.add_remote_book), icon = AppIcons.leadingOrNull(Icons.Default.Wifi)))
-                            add(AppAction("add_local", stringResource(R.string.book_local), icon = AppIcons.leadingOrNull(Icons.Default.Save)))
-                            add(AppAction("update_toc", stringResource(R.string.update_toc), icon = AppIcons.leadingOrNull(Icons.Default.Refresh)))
-                            add(AppAction("layout", stringResource(R.string.layout_setting), icon = AppIcons.leadingOrNull(Icons.Default.GridView)))
-                            add(AppAction("group_manage", stringResource(R.string.group_manage), icon = AppIcons.leadingOrNull(Icons.Outlined.ViewCarousel)))
-                            add(AppAction("add_url", stringResource(R.string.add_url), icon = AppIcons.leadingOrNull(Icons.Default.Link)))
-                            add(AppAction("selection_mode", stringResource(R.string.selection_mode), icon = AppIcons.leadingOrNull(Icons.Default.Edit)))
-                            add(AppAction("bookshelf_management", stringResource(R.string.bookshelf_management), icon = AppIcons.leadingOrNull(Icons.Default.Bookmarks)))
-                            add(AppAction("export", stringResource(R.string.export_bookshelf), icon = AppIcons.leadingOrNull(Icons.Default.UploadFile)))
-                            add(AppAction("import", stringResource(R.string.import_bookshelf), icon = AppIcons.leadingOrNull(Icons.Default.CloudDownload)))
-                            add(AppAction("log", stringResource(R.string.log), icon = AppIcons.leadingOrNull(Icons.Default.History)))
-                        }.toImmutableList()
+                                }
+                                add(AppAction("add_remote", stringResource(R.string.add_remote_book), icon = AppIcons.leadingOrNull(Icons.Default.Wifi)))
+                                add(AppAction("add_local", stringResource(R.string.book_local), icon = AppIcons.leadingOrNull(Icons.Default.Save)))
+                                add(AppAction("local_shelf_add_global", stringResource(R.string.localplus_local_shelf_add), icon = AppIcons.leadingOrNull(Icons.Default.CreateNewFolder)))
+                                add(AppAction("update_toc", stringResource(R.string.update_toc), icon = AppIcons.leadingOrNull(Icons.Default.Refresh)))
+                                add(AppAction("group_manage", stringResource(R.string.group_manage), icon = AppIcons.leadingOrNull(Icons.Outlined.ViewCarousel)))
+                                add(AppAction("add_url", stringResource(R.string.add_url), icon = AppIcons.leadingOrNull(Icons.Default.Link)))
+                                add(AppAction("selection_mode", stringResource(R.string.selection_mode), icon = AppIcons.leadingOrNull(Icons.Default.Edit)))
+                                add(AppAction("bookshelf_management", stringResource(R.string.bookshelf_management), icon = AppIcons.leadingOrNull(Icons.Default.Bookmarks)))
+                                add(AppAction("export", stringResource(R.string.export_bookshelf), icon = AppIcons.leadingOrNull(Icons.Default.UploadFile)))
+                                add(AppAction("import", stringResource(R.string.import_bookshelf), icon = AppIcons.leadingOrNull(Icons.Default.CloudDownload)))
+                                add(AppAction("log", stringResource(R.string.log), icon = AppIcons.leadingOrNull(Icons.Default.History)))
+                            }.toImmutableList()
+                        }
                         AppActionMenu(
                             groups = persistentListOf(
                                 AppActionGroup(id = "bookshelf_more", actions = moreActions)
                             ),
                             onAction = { id ->
-                                when (id) {
-                                    "alternate_search" -> onAlternateSearch()
-                                    "add_remote" -> onNavigateToRemoteImport()
-                                    "add_local" -> onNavigateToLocalImport()
-                                    "update_toc" -> onIntent(BookshelfIntent.RefreshToc(uiState.items))
-                                    "layout" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.ConfigSheet))
-                                    "group_manage" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.GroupManageSheet))
-                                    "add_url" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.AddUrlDialog))
-                                    "selection_mode" -> toggleEditMode()
-                                    "bookshelf_management" -> {
-                                        val groupId =
-                                            uiState.groups.getOrNull(uiState.selectedGroupIndex)?.groupId ?: -1L
-                                        onNavigateToCache(groupId)
+                                if (isLocalTab && handleLocalShelfMenuAction(
+                                        id = id,
+                                        state = localShelfState,
+                                        onIntent = localShelfViewModel::onIntent,
+                                        onOpenLog = {
+                                            onIntent(
+                                                BookshelfIntent.ShowOverlay(BookshelfOverlay.LogSheet)
+                                            )
+                                        },
+                                    )
+                                ) {
+                                    // 本地书库标签的动作已在 localplus 内部分发。
+                                } else {
+                                    when (id) {
+                                        "alternate_search" -> onAlternateSearch()
+                                        "add_remote" -> onNavigateToRemoteImport()
+                                        "add_local" -> onNavigateToLocalImport()
+                                        "local_shelf_add_global" -> {
+                                            onIntent(BookshelfIntent.ChangeGroup(LocalShelfGroup.Id))
+                                            localShelfViewModel.onIntent(
+                                                LocalShelfIntent.ShowAddDialog(true)
+                                            )
+                                        }
+                                        "update_toc" -> onIntent(BookshelfIntent.RefreshToc(uiState.items))
+                                        "group_manage" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.GroupManageSheet))
+                                        "add_url" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.AddUrlDialog))
+                                        "selection_mode" -> toggleEditMode()
+                                        "bookshelf_management" -> {
+                                            val groupId =
+                                                uiState.groups.getOrNull(uiState.selectedGroupIndex)?.groupId ?: -1L
+                                            onNavigateToCache(groupId)
+                                        }
+                                        "export" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.ExportSheet))
+                                        "import" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.ImportSheet))
+                                        "log" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.LogSheet))
                                     }
-                                    "export" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.ExportSheet))
-                                    "import" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.ImportSheet))
-                                    "log" -> onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.LogSheet))
                                 }
                             },
                         ) {
@@ -776,17 +865,41 @@ fun BookshelfScreen(
                 val searchFirst = uiState.settings.bookshelfSearchActionDirectToSearch
                 val searchContentDescription = stringResource(R.string.search)
                 val filterContentDescription = stringResource(R.string.bookshelf_filter)
+                val searchActive = if (isLocalTab) localShelfState.isSearch else uiState.isSearch
+                val searchQuery = if (isLocalTab) localShelfState.searchKey else uiState.searchKey
+                val onSearchQueryChange: (String) -> Unit = if (isLocalTab) {
+                    { localShelfViewModel.onIntent(LocalShelfIntent.SetSearchKey(it)) }
+                } else {
+                    { onIntent(BookshelfIntent.SetSearchKey(it)) }
+                }
+                val onClearSearch = {
+                    if (isLocalTab) {
+                        localShelfViewModel.onIntent(LocalShelfIntent.SetSearchKey(""))
+                    } else {
+                        onIntent(BookshelfIntent.SetSearchKey(""))
+                    }
+                }
                 MainPagerPageChromeEffect(
                     host = pagerTopBarHost,
                     pageIndex = mainPageIndex,
-                    subtitle = uiState.subtitle,
+                    subtitle = if (isLocalTab) localSubtitle else uiState.subtitle,
                     actions = {
                         TopBarActionButton(
                             onClick = onSearchClick,
-                            onLongClick = onAlternateSearch.takeUnless { showAlternateSearchInMenu },
+                            onLongClick = if (isLocalTab) {
+                                null
+                            } else {
+                                onAlternateSearch.takeUnless { showAlternateSearchInMenu }
+                            },
                             onLongClickLabel = if (searchFirst) filterContentDescription else searchContentDescription,
                             imageVector = AppIcons.Search,
-                            contentDescription = if (searchFirst) searchContentDescription else filterContentDescription,
+                            contentDescription = if (isLocalTab) {
+                                stringResource(R.string.search)
+                            } else if (searchFirst) {
+                                searchContentDescription
+                            } else {
+                                filterContentDescription
+                            },
                         )
                         bookshelfTopBarActions()
                     },
@@ -794,19 +907,21 @@ fun BookshelfScreen(
                         // 内联搜索栏留在顶栏下方；分组页签改由页面底部承载。
                         AnimatedVisibility(
                             modifier = Modifier.adaptiveHorizontalPadding(),
-                            visible = uiState.isSearch,
+                            visible = searchActive,
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut(),
                         ) {
                             SearchBar(
-                                query = uiState.searchKey,
-                                onQueryChange = { onIntent(BookshelfIntent.SetSearchKey(it)) },
+                                query = searchQuery,
+                                onQueryChange = onSearchQueryChange,
                                 onSearch = { rawQuery ->
-                                    rawQuery.trim()
-                                        .takeIf { it.isNotEmpty() }
-                                        ?.let(onNavigateToSearch)
+                                    if (!isLocalTab) {
+                                        rawQuery.trim()
+                                            .takeIf { it.isNotEmpty() }
+                                            ?.let(onNavigateToSearch)
+                                    }
                                 },
-                                onClear = { onIntent(BookshelfIntent.SetSearchKey("")) },
+                                onClear = onClearSearch,
                             )
                         }
                     },
@@ -816,6 +931,7 @@ fun BookshelfScreen(
                 // 推给主壳顶栏造成全量重组。
                 val visibleGroup = uiState.groups.getOrNull(pagerState.currentPage)
                 val isContentScrolled = when {
+                    isLocalTab -> localShelfGridState.canScrollBackward
                     uiState.groups.isEmpty() && !uiState.isSearch -> false
                     isShowingFolderRoot -> folderGridState.canScrollBackward
                     isUsingStandaloneSearchGroup ->
@@ -824,19 +940,44 @@ fun BookshelfScreen(
                         groupGridStates[visibleGroup.groupId]?.canScrollBackward == true
                     else -> false
                 }
+                val topBarUiState = if (isLocalTab) {
+                    uiState.copy(
+                        title = stringResource(R.string.localplus_local_shelf),
+                        subtitle = localSubtitle,
+                        isSearch = localShelfState.isSearch,
+                        searchKey = localShelfState.searchKey,
+                        isLoading = localShelfState.isLoading,
+                    )
+                } else {
+                    uiState
+                }
+                val onSearchQueryChange: (String) -> Unit = if (isLocalTab) {
+                    { localShelfViewModel.onIntent(LocalShelfIntent.SetSearchKey(it)) }
+                } else {
+                    { onIntent(BookshelfIntent.SetSearchKey(it)) }
+                }
+                val onClearSearch = {
+                    if (isLocalTab) {
+                        localShelfViewModel.onIntent(LocalShelfIntent.SetSearchKey(""))
+                    } else {
+                        onIntent(BookshelfIntent.SetSearchKey(""))
+                    }
+                }
                 BookshelfTopBar(
-                    uiState = uiState,
+                    uiState = topBarUiState,
                     scrollBehavior = scrollBehavior,
                     isContentScrolled = isContentScrolled,
                     onSearchClick = onSearchClick,
                     onSearchLongClick = onAlternateSearch.takeUnless { showAlternateSearchInMenu },
-                    onSearchQueryChange = { onIntent(BookshelfIntent.SetSearchKey(it)) },
+                    onSearchQueryChange = onSearchQueryChange,
                     onSearchSubmit = { rawQuery ->
-                        rawQuery.trim()
-                            .takeIf { it.isNotEmpty() }
-                            ?.let(onNavigateToSearch)
+                        if (!isLocalTab) {
+                            rawQuery.trim()
+                                .takeIf { it.isNotEmpty() }
+                                ?.let(onNavigateToSearch)
+                        }
                     },
-                    onClearSearch = { onIntent(BookshelfIntent.SetSearchKey("")) },
+                    onClearSearch = onClearSearch,
                     actions = bookshelfTopBarActions,
                     bottomContent = bookshelfTopBarBottom,
                 )
@@ -1001,8 +1142,16 @@ fun BookshelfScreen(
                                         scope.launch { pagerState.scrollToPage(index) }
                                         onIntent(BookshelfIntent.SetInFolderRoot(false))
                                     },
-                                    onLongClick = {
-                                        onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.GroupEditSheet(group.groupId)))
+                                    onLongClick = if (LocalShelfGroup.isLocalShelf(group.groupId)) {
+                                        null
+                                    } else {
+                                        {
+                                            onIntent(
+                                                BookshelfIntent.ShowOverlay(
+                                                    BookshelfOverlay.GroupEditSheet(group.groupId)
+                                                )
+                                            )
+                                        }
                                     },
                                     onBookClick = { book -> openBook(book, null) }
                                 )
@@ -1022,8 +1171,16 @@ fun BookshelfScreen(
                                         scope.launch { pagerState.scrollToPage(index) }
                                         onIntent(BookshelfIntent.SetInFolderRoot(false))
                                     },
-                                    onLongClick = {
-                                        onIntent(BookshelfIntent.ShowOverlay(BookshelfOverlay.GroupEditSheet(group.groupId)))
+                                    onLongClick = if (LocalShelfGroup.isLocalShelf(group.groupId)) {
+                                        null
+                                    } else {
+                                        {
+                                            onIntent(
+                                                BookshelfIntent.ShowOverlay(
+                                                    BookshelfOverlay.GroupEditSheet(group.groupId)
+                                                )
+                                            )
+                                        }
                                     }
                                 )
                             }
@@ -1103,12 +1260,21 @@ fun BookshelfScreen(
                         ) { pageIndex ->
                             val group = uiState.groups.getOrNull(pageIndex)
                             if (group != null) {
-                                // 锁定 ↔ 解锁之间交叉淡化。只锁这个分组的内容区，
-                                // 左右相邻分组仍可正常滑动切换。
-                                Crossfade(
-                                    targetState = uiState.isGroupLocked(group),
-                                    animationSpec = tween(220),
-                                ) { locked ->
+                                if (LocalShelfGroup.isLocalShelf(group.groupId)) {
+                                    LocalShelfTabHost(
+                                        viewModel = localShelfViewModel,
+                                        settings = uiState.settings,
+                                        contentPadding = paddingValues,
+                                        bottomOverlayPadding = bottomOverlayPadding,
+                                        gridState = localShelfGridState,
+                                    )
+                                } else {
+                                    // 锁定 ↔ 解锁之间交叉淡化。只锁这个分组的内容区，
+                                    // 左右相邻分组仍可正常滑动切换。
+                                    Crossfade(
+                                        targetState = uiState.isGroupLocked(group),
+                                        animationSpec = tween(220),
+                                    ) { locked ->
                                     if (locked) {
                                         PrivateGroupLockedPage(
                                             groupId = group.groupId,
@@ -1199,6 +1365,7 @@ fun BookshelfScreen(
                                             animatedVisibilityScope = animatedVisibilityScope,
                                         )
                                     }
+                                }
                                 }
                             }
                         }
@@ -1292,8 +1459,21 @@ fun BookshelfScreen(
         }
     }
 
+    val localShelfConfigSection: (@Composable ColumnScope.() -> Unit)? = if (isLocalTab) {
+        {
+            LocalShelfConfigSection(
+                state = localShelfState,
+                onIntent = localShelfViewModel::onIntent,
+            )
+        }
+    } else {
+        null
+    }
+
     BookshelfOverlays(
         activeOverlay = activeOverlay,
+        localShelfMode = isLocalTab,
+        localShelfSection = localShelfConfigSection,
         uiState = uiState,
         onIntent = onIntent,
         allGroups = allGroups,
@@ -1537,6 +1717,8 @@ private fun BookshelfSelectionBar(
 @Composable
 private fun BookshelfOverlays(
     activeOverlay: BookshelfOverlay?,
+    localShelfMode: Boolean,
+    localShelfSection: (@Composable ColumnScope.() -> Unit)? = null,
     uiState: BookshelfUiState,
     onIntent: (BookshelfIntent) -> Unit,
     allGroups: List<BookGroup>,
@@ -1548,6 +1730,8 @@ private fun BookshelfOverlays(
 ) {
     BookshelfConfigSheet(
         show = activeOverlay == BookshelfOverlay.ConfigSheet,
+        localShelfMode = localShelfMode,
+        localShelfSection = localShelfSection,
         settings = uiState.settings,
         onUpdate = { onIntent(BookshelfIntent.UpdateSetting(it)) },
         onHeaderStyleChange = onHeaderStyleChange,

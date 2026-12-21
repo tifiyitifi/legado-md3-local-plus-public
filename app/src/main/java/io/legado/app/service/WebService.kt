@@ -210,9 +210,9 @@ class WebService : BaseService() {
     }
 
     private fun getPort(): Int {
-        var port = getPrefInt(PreferKey.webPort, 1122)
+        var port = getPrefInt(PreferKey.webPort, 18222)
         if (port > 65530 || port < 1024) {
-            port = 1122
+            port = 18222
         }
         return port
     }

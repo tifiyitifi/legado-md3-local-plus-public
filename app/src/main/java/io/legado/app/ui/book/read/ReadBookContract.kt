@@ -22,6 +22,8 @@ import io.legado.app.domain.model.settings.ReadAloudContentSplitMode
 import io.legado.app.domain.model.settings.ReadAloudTimerMode
 import io.legado.app.domain.model.settings.ReadStyleItem
 import io.legado.app.domain.usecase.BookmarkTargetVerdict
+import io.legado.app.feature.reader.core.random.RandomRoamScope
+import io.legado.app.feature.reader.core.random.RandomRoamScopeChoice
 import io.legado.app.model.translation.TranslationChapterStatus
 import io.legado.app.ui.book.read.sheet.ReaderBookSheetTab
 import io.legado.app.ui.book.searchContent.SearchResult
@@ -244,6 +246,13 @@ data class ReadSeekUiState(
     val seekProgress: Int = 0,
     val seekMax: Int = 0,
     val readingAnchorAvailable: Boolean = false,
+    /** 全书进度模式下整书页码含估算，无障碍读数需要如实标注。 */
+    val seekEstimated: Boolean = false,
+    /** 当前章分页；随机漫游信息行用，独立于进度条行为。 */
+    val chapterPageIndex: Int = 0,
+    val chapterPageCount: Int = 0,
+    /** 分页快照所属章节；与当前章节不一致时信息行不应显示这组页码。 */
+    val chapterPageChapterIndex: Int = -1,
 )
 
 @Stable
@@ -493,7 +502,7 @@ data class ReplaceRuleItemUi(
 data class ReadMenuConfig(
     val titleBarIconPosition: Int = 3,
     val showTitleBarIcons: Boolean = false,
-    val readMenuFloatingBottomBar: Boolean = true,
+    val readMenuFloatingBottomBar: Boolean = false,
     val readMenuBottomCornerRadius: Int = 32,
     val readMenuIconItemsPerRow: Int = 5,
     val readMenuIconRowCount: Int = 1,
@@ -525,6 +534,17 @@ data class ReadMenuConfig(
     val readMenuCustomIcons: ImmutableMap<String, String> = persistentMapOf(),
     val titleBarButtons: ImmutableList<ReadBookButtonConfigItem> = persistentListOf(),
     val bottomBarButtons: ImmutableList<ReadBookButtonConfigItem> = persistentListOf(),
+    /** 底栏章节箭头位置；与 [bottomBarButtons] 一起被预设快照切换。 */
+    val chapterNav: ChapterNavPlacement = ChapterNavPlacement.Catalog,
+    /**
+     * 停靠在进度条右侧的按钮 id。
+     *
+     * 这些按钮从图标行里移出，仍然复用同一份按钮定义；进度条被关掉时渲染层会把它们
+     * 退回图标行末尾，保证入口不会消失。目前只支持 `setting`。
+     */
+    val progressBarButtons: ImmutableList<String> = persistentListOf(),
+    /** 用户自建底栏布局预设；内置 v1/v2 是代码，不在这里。 */
+    val bottomBarPresets: ImmutableList<SavedBottomBarPreset> = persistentListOf(),
     /**
      * 顶栏按钮配置。可选 id 见 [ReadBookTopBarActionIds]。
      * 与 [titleBarButtons]（浮动图标行，同属一个图标池）分开存。
@@ -570,6 +590,10 @@ internal val ReadBookButtonIds = listOf(
     "cast_table",
     "ai_cast",
     "bubble_style",
+    "random_roam",
+    "book_manage",
+    "remove_from_shelf",
+    "delete_book",
 )
 
 internal val MoreActionIds = listOf(
@@ -591,6 +615,10 @@ data class ReadBookInitRequest(
     val chapterPos: Int = -1,
     val recoveredChapter: io.legado.app.domain.model.RecoveryTarget? = null,
     val recoveredDigest: String? = null,
+    /** 随机跳转落点 token；同一 token 只消费一次。 */
+    val landingToken: Long = 0L,
+    /** 进入阅读页的来源范围；决定「书架随机」从普通书架还是本地书库取数。 */
+    val roamScope: RandomRoamScope = RandomRoamScope.Bookshelf,
 )
 
 /**
@@ -610,6 +638,27 @@ enum class ReadAloudSubPage {
     CapsuleStyle,
 }
 
+/** 随机跳转目标：打开浮窗 / 两种随机 / 遍历随机队列。 */
+enum class RandomJumpTarget {
+    /** 打开漫游浮窗（不跳转）。 */
+    RoamOpen,
+
+    /** 在当前书内随机一个位置，并追加到队列。 */
+    RoamBook,
+
+    /** 从书架随机一本可读的文本类书籍，并追加到队列。 */
+    RoamShelf,
+
+    /** 跳到队列里的上一条随机；已在第一条时回绕到最后一条。 */
+    RoamPrevious,
+
+    /** 跳到队列里的下一条随机；已在最后一条时回绕到第一条。 */
+    RoamNext,
+
+    /** 跳到队列里的指定条目；下标见 [ReadBookIntent.RandomJump.historyIndex]。 */
+    RoamJumpTo,
+}
+
 sealed interface ReadBookIntent {
     // Initialization
     data class InitData(val request: ReadBookInitRequest) : ReadBookIntent
@@ -622,6 +671,23 @@ sealed interface ReadBookIntent {
     data object PrevPage : ReadBookIntent
     data object NextChapter : ReadBookIntent
     data object PrevChapter : ReadBookIntent
+    data class RandomJump(
+        val target: RandomJumpTarget,
+        /** 仅 [RandomJumpTarget.RoamJumpTo] 使用：面板历史里的条目下标。 */
+        val historyIndex: Int = -1,
+    ) : ReadBookIntent
+
+    /** 手动切换随机漫游的取数范围；目录选项由阅读器解析当前书路径。 */
+    data class SelectRandomRoamScope(val choice: RandomRoamScopeChoice) : ReadBookIntent
+
+    // 底栏书籍管理：合并按钮先弹「移出书架 / 彻底删除」选择，选中即执行。
+    data object RequestBookManage : ReadBookIntent
+    // 旧的两个独立按钮保留给已有配置，仍是「先确认再执行」。
+    data object RequestRemoveFromShelf : ReadBookIntent
+    data class ConfirmRemoveFromShelf(val fromLocalShelf: Boolean = false) : ReadBookIntent
+    data object RequestDeleteBook : ReadBookIntent
+    data object ConfirmDeleteBook : ReadBookIntent
+
     data class OpenChapter(val index: Int, val pos: Int = 0) : ReadBookIntent
     data class SkipToPage(val pageIndex: Int) : ReadBookIntent
 
@@ -722,6 +788,9 @@ sealed interface ReadBookIntent {
 
     // Seek bar jump
     data class SeekToChapter(val index: Int) : ReadBookIntent
+
+    /** 全书进度条提交：0 基整书页码，VM 反查成“章 + 章内比例”再跳。 */
+    data class SeekToWholeBookPage(val pageIndex: Int) : ReadBookIntent
 
     // Sheet / Dialog
     data class ShowSheet(val sheet: ReadBookSheet) : ReadBookIntent
@@ -870,7 +939,15 @@ sealed interface ReadBookIntent {
     data class SaveTitleBarCustomIcon(val id: String, val uri: Uri) : ReadBookIntent
     data class OpenMenuCustomIconPicker(val id: String) : ReadBookIntent
     data class OpenTitleBarCustomIconPicker(val id: String) : ReadBookIntent
-    data class SaveMenuButtonConfig(val items: List<ReadBookButtonConfigItem>) : ReadBookIntent
+    data class SaveMenuButtonConfig(
+        val items: List<ReadBookButtonConfigItem>,
+        val chapterNav: ChapterNavPlacement,
+        /** 停靠到进度条右侧的按钮（与图标行互斥）。 */
+        val progressSlotIds: List<String> = emptyList(),
+    ) : ReadBookIntent
+
+    /** 用户预设池（新建/重命名/覆盖/删除）立即落盘。 */
+    data class SaveBottomBarPresets(val presets: List<SavedBottomBarPreset>) : ReadBookIntent
     data class SaveTitleBarButtonConfig(val items: List<ReadBookButtonConfigItem>) : ReadBookIntent
 
     /** 保存顶栏按钮顺序与开关。 */
@@ -1192,6 +1269,14 @@ sealed interface ReadBookEffect {
     // Navigation / lifecycle
     data object Finish : ReadBookEffect
 
+    /** 书架随机：目标书 + 章内字符位置 + 取数范围，由导航宿主换一条阅读路由。 */
+    data class OpenBookAt(
+        val bookUrl: String,
+        val chapterIndex: Int,
+        val chapterPos: Int,
+        val roamScope: RandomRoamScope = RandomRoamScope.Bookshelf,
+    ) : ReadBookEffect
+
     // Reader renderer operations handled by the route/controller boundary.
     data class UpdateReaderConfig(val actions: Set<ConfigUpdateAction>) : ReadBookEffect
     data class UpContent(
@@ -1420,6 +1505,26 @@ sealed interface ReadBookDialog {
     data class ConfirmAddToBookshelf(val bookName: String) : ReadBookDialog
     data class ConfirmOpenExternalUrl(val url: String) : ReadBookDialog
     data object ConfirmRetranslate : ReadBookDialog
+    data class ConfirmRemoveFromShelf(
+        val bookName: String,
+        val fromLocalShelf: Boolean,
+    ) : ReadBookDialog
+    data class ConfirmDeleteBook(
+        val bookName: String,
+        val isLocal: Boolean,
+        val fromLocalShelf: Boolean,
+    ) : ReadBookDialog
+
+    /**
+     * 合并后的书籍管理选择框：一次问清「移出书架」还是「彻底删除」。
+     * [inBookshelf] 为 false 时只给彻底删除。
+     */
+    data class BookManage(
+        val bookName: String,
+        val inBookshelf: Boolean,
+        val isLocal: Boolean,
+        val fromLocalShelf: Boolean,
+    ) : ReadBookDialog
 }
 
 /**

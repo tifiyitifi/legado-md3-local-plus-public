@@ -1,0 +1,33 @@
+# Path-scoped allow list for the Local+ privacy gate.
+#
+# Format: <path glob>|<exact literal>
+# The literal is removed only from the matching path before the deny list,
+# path, filename and secret rules run. It is never a global exception.
+#
+# Keep this file reviewable and narrow. Do not add a real local path, a
+# personal account name or a broad directory here.
+
+# The public fork's own URLs. The private deny list keeps the account handle,
+# so only these exact repository URLs are exempt, and only in the files that
+# are expected to link to the public project.
+README.md|https://github.com/tifiyitifi/legado-md3-local-plus-public
+README.en.md|https://github.com/tifiyitifi/legado-md3-local-plus-public
+docs/releases/*.md|https://github.com/tifiyitifi/legado-md3-local-plus-public
+app/src/main/java/io/legado/app/help/update/AppUpdateLocalPlus.kt|https://github.com/tifiyitifi/legado-md3-local-plus-public
+
+# Upstream values that are intentionally present and overridden at runtime.
+# Keep each entry exact and path-scoped.
+app/build.gradle.kts|applicationId = "io.legato.kazusa"
+
+# Upstream documentation and tests that intentionally spell out example
+# credential URLs. These are not local secrets.
+docs/dev/request-headers.md|http://127.0.0.1:1080@admin@secret
+docs/dev/request-headers.md|http://host:port@user@pass
+app/src/main/assets/web/help/md/ruleHelp.md|http://127.0.0.1:1080@用户名@密码
+app/src/test/java/io/legado/app/help/LocalNetworkAccessTest.kt|http://user:pass@192.168.50.1:8080/v1
+app/src/test/java/io/legado/app/help/LocalNetworkAccessTest.kt|http://user:pass@nas.local:8080/v1
+
+# Upstream code/comments that only resemble local paths or secrets.
+app/build.gradle.kts|~/.m2
+app/src/main/java/io/legado/app/help/readaloud/playback/BreezeCloudTtsProvider.kt|(?:www\\.)?fish\\.audio/m/([^/?#\\s]+)
+app/src/test/java/io/legado/app/help/readaloud/playback/MimoCloudTtsProviderTest.kt|sk-fake-secret-8888

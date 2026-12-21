@@ -182,6 +182,12 @@ private fun MaterialAboutScreen(
             ) {
                 SettingItemWithDivider {
                     SettingItem(
+                        title = stringResource(R.string.about_build_info),
+                        onClick = { onIntent(AboutIntent.ShowBuildInfo) }
+                    )
+                }
+                SettingItemWithDivider {
+                    SettingItem(
                         title = stringResource(R.string.contributors),
                         onClick = { onIntent(AboutIntent.OpenUrl("https://github.com/HapeLee/legado-with-MD3")) }
                     )
@@ -294,5 +300,15 @@ private fun AboutOverlays(
                 AppCircularProgressIndicator()
             }
         }
+    )
+
+    AppAlertDialog(
+        show = state.dialog is AboutDialog.DebugUpdateWarning,
+        onDismissRequest = { onIntent(AboutIntent.DismissDialog) },
+        title = stringResource(R.string.localplus_debug_update_title),
+        text = stringResource(R.string.localplus_debug_update_message),
+        confirmText = stringResource(R.string.localplus_debug_update_confirm),
+        onConfirm = { onIntent(AboutIntent.ConfirmDownload) },
+        onDismiss = { onIntent(AboutIntent.DismissDialog) },
     )
 }

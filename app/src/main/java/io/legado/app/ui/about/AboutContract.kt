@@ -26,12 +26,14 @@ enum class UpdateMode { UPDATE, VIEW_LOG }
 
 sealed interface AboutDialog {
     data object CheckingUpdate : AboutDialog
+    data class DebugUpdateWarning(val url: String, val fileName: String) : AboutDialog
 }
 
 sealed interface AboutIntent {
     data object DismissSheet : AboutIntent
     data object DismissDialog : AboutIntent
     data object CheckUpdate : AboutIntent
+    data object ShowBuildInfo : AboutIntent
     data class ShowMdFile(val title: String, val fileName: String) : AboutIntent
     data object ShowCrashLogs : AboutIntent
     data object SaveLog : AboutIntent
@@ -40,6 +42,7 @@ sealed interface AboutIntent {
     data object ClearCrashLogs : AboutIntent
     data class ReadCrashFile(val fileDoc: FileDoc) : AboutIntent
     data object StartDownload : AboutIntent
+    data object ConfirmDownload : AboutIntent
 }
 
 sealed interface AboutEffect {

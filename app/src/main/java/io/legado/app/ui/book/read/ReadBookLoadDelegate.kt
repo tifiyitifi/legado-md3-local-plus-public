@@ -21,6 +21,7 @@ import io.legado.app.domain.usecase.ChangeBookSourceUseCase
 import io.legado.app.domain.usecase.GetReadingProgressUseCase
 import io.legado.app.domain.usecase.UploadReadingProgressUseCase
 import io.legado.app.exception.NoStackTraceException
+import io.legado.app.exception.UnsupportedTextFileException
 import io.legado.app.feature.reader.platform.ReaderPerfTrace
 import io.legado.app.help.book.BookHelp
 import io.legado.app.help.book.isLocal
@@ -125,7 +126,12 @@ class ReadBookLoadDelegate(
             ReaderPerfTrace.suspendSection("open.init") {
                 host.syncReadPreferencesSnapshot()
                 ReadBook.inBookshelf = request.inBookshelf
-                ReadBook.chapterChanged = request.chapterChanged
+                // 显式章节落点（书架随机跳转）不能被云端进度覆盖：先按目标开书，再落点。
+                // 同一路由在 Activity 重建时会再次 initData，token 保证落点只消费一次。
+                val hasExplicitTarget = request.chapterIndex >= 0 &&
+                    request.chapterPos >= 0 &&
+                    ReadBook.shouldApplyLanding(request.landingToken)
+                ReadBook.chapterChanged = request.chapterChanged || hasExplicitTarget
                 val bookUrl = request.bookUrl
                 val book = initialBook ?: when {
                     bookUrl.isNullOrEmpty() -> bookRepository.getLastReadBook()
@@ -167,7 +173,9 @@ class ReadBookLoadDelegate(
                 }
                 val index = request.chapterIndex
                 val chapterPos = request.chapterPos
-                if (index >= 0 && chapterPos >= 0) {
+                // 落点必须和 token 门禁共用同一个判断：同一路由在 Activity 重建时会再次
+                // initData，token 已消费就不能再把用户翻到的位置拉回随机落点。
+                if (hasExplicitTarget) {
                     ReadBook.saveCurrentBookProgress()
                     host.openChapter(index, chapterPos)
                 }
@@ -315,6 +323,13 @@ class ReadBookLoadDelegate(
                             context.getString(R.string.error_load_msg, it.localizedMessage)
                         )
                         host.requestBooksDirPicker(reloadChapterList = true)
+                    }
+                    is UnsupportedTextFileException -> {
+                        AppLog.put("UnsupportedTextFile:${it.localizedMessage}", it)
+                        ReadBook.upMsg(
+                            it.localizedMessage
+                                ?: context.getString(R.string.unsupported_text_file)
+                        )
                     }
                     else -> {
                         AppLog.put("LoadTocError:${it.localizedMessage}", it)

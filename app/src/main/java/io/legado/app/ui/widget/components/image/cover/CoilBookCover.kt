@@ -303,6 +303,8 @@ fun CoilBookCover(
     onError: (() -> Unit)? = null,
     ignoreUseDefaultCover: Boolean = false,
     showLoadingPlaceholder: Boolean = true,
+    /** 占位封面是否再画一遍书名；书架已显示标题时可关掉，避免长标题重复/重叠。 */
+    showTextOverlay: Boolean = true,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     sharedCoverKey: String? = null,
@@ -456,7 +458,7 @@ fun CoilBookCover(
             finalPath == null ||
             onlineCoverLoadFailed ||
             (sharedCoverKey == null && showLoadingPlaceholder && !isOnlineCoverLoaded)
-        if (showDefaultText && (builtInFallback == null || hasCustomDefault)) {
+        if (showTextOverlay && showDefaultText && (builtInFallback == null || hasCustomDefault)) {
             // 占位文字（默认封面上的书名/作者）也一起模糊：
             // 它露的是真实字符串，锁定态不能比正常态更清晰
             Box(

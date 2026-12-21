@@ -5,12 +5,14 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.lifecycle.viewModelScope
 import io.legado.app.R
+import io.legado.app.BuildConfig
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
 import io.legado.app.domain.gateway.BackupSettingsGateway
 import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.help.CrashHandler
-import io.legado.app.help.update.AppUpdate
+import io.legado.app.help.update.AppUpdateLocalPlus
+import io.legado.app.localplus.BuildInfo
 import io.legado.app.utils.FileDoc
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.compress.ZipUtils
@@ -66,6 +68,8 @@ class AboutViewModel(
             is AboutIntent.DismissSheet -> _uiState.update { it.copy(sheet = AboutSheet.None) }
             is AboutIntent.DismissDialog -> _uiState.update { it.copy(dialog = null) }
             is AboutIntent.CheckUpdate -> checkUpdate()
+            is AboutIntent.ConfirmDownload -> confirmDownload()
+            is AboutIntent.ShowBuildInfo -> showBuildInfo()
             is AboutIntent.ShowMdFile -> showMdFile(intent.title, intent.fileName)
             is AboutIntent.ShowCrashLogs -> showCrashLogs()
             is AboutIntent.SaveLog -> saveLog()
@@ -79,23 +83,49 @@ class AboutViewModel(
 
     private fun checkUpdate() {
         _uiState.update { it.copy(dialog = AboutDialog.CheckingUpdate) }
-        AppUpdate.gitHubUpdate?.run {
-            check(viewModelScope)
-                .onSuccess { updateInfo ->
-                    _uiState.update {
-                        it.copy(
-                            dialog = null,
-                            sheet = AboutSheet.Update(updateInfo)
-                        )
-                    }
-                }.onError { e ->
-                    _uiState.update { it.copy(dialog = null) }
-                    _effects.tryEmit(
-                        AboutEffect.ShowToast("${context.getString(R.string.check_update)}\n${e.localizedMessage}")
+        AppUpdateLocalPlus.check(viewModelScope)
+            .onSuccess { updateInfo ->
+                _uiState.update {
+                    it.copy(
+                        dialog = null,
+                        sheet = AboutSheet.Update(updateInfo)
                     )
-                }.onFinally {
-                    _uiState.update { it.copy(dialog = null) }
                 }
+            }.onError { e ->
+                _uiState.update { it.copy(dialog = null) }
+                _effects.tryEmit(
+                    AboutEffect.ShowToast("${context.getString(R.string.check_update)}\n${e.localizedMessage}")
+                )
+            }.onFinally {
+                _uiState.update { it.copy(dialog = null) }
+            }
+    }
+
+    private fun showBuildInfo() {
+        execute {
+            val generated = runCatching {
+                context.assets.open("build-info.json").bufferedReader().use { it.readText() }
+            }.getOrNull()
+            val parsed = generated?.let(BuildInfo::parse)
+            if (parsed != null && parsed.privacyViolations().isEmpty()) {
+                parsed.toDisplayText()
+            } else {
+                BuildInfo.fallbackDisplayText(
+                    identity = BuildConfig.APP_IDENTITY,
+                    applicationId = BuildConfig.APPLICATION_ID,
+                    versionName = BuildConfig.VERSION_NAME,
+                    versionCode = BuildConfig.VERSION_CODE,
+                    variant = BuildConfig.VARIANT,
+                    product = BuildConfig.PRODUCT,
+                    abi = BuildConfig.ABI_PROFILE,
+                    buildType = BuildConfig.BUILD_TYPE,
+                    hostHash = BuildConfig.BUILD_HOST_HASH,
+                )
+            }
+        }.onSuccess { content ->
+            _uiState.update {
+                it.copy(sheet = AboutSheet.Markdown(context.getString(R.string.about_build_info), content))
+            }
         }
     }
 
@@ -219,9 +249,23 @@ class AboutViewModel(
             val info = sheet.updateInfo
             if (info.downloadUrl.isBlank() || info.fileName.isBlank()) {
                 _effects.tryEmit(AboutEffect.ShowToast(context.getString(R.string.about_download_info_incomplete)))
+            } else if (BuildConfig.DEBUG) {
+                // debug 包的 applicationId 带 .debug 后缀，安装的是另一个 release 应用，
+                // 不会替换当前 debug 包，所以先让用户明确这一点。
+                _uiState.update {
+                    it.copy(dialog = AboutDialog.DebugUpdateWarning(info.downloadUrl, info.fileName))
+                }
             } else {
                 _effects.tryEmit(AboutEffect.StartDownload(info.downloadUrl, info.fileName))
             }
+        }
+    }
+
+    private fun confirmDownload() {
+        val dialog = _uiState.value.dialog
+        if (dialog is AboutDialog.DebugUpdateWarning) {
+            _uiState.update { it.copy(dialog = null) }
+            _effects.tryEmit(AboutEffect.StartDownload(dialog.url, dialog.fileName))
         }
     }
 

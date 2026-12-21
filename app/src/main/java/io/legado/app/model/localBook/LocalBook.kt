@@ -22,8 +22,12 @@ import io.legado.app.exception.EmptyFileException
 import io.legado.app.exception.NoBooksDirException
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.exception.TocEmptyException
+import io.legado.app.exception.UnsupportedTextFileException
 import io.legado.app.help.AppWebDav
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookLocation
+import io.legado.app.help.book.text.TextFileKind
+import io.legado.app.help.book.text.TextFileProbe
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.book.addType
 import io.legado.app.help.book.archiveName
@@ -34,6 +38,7 @@ import io.legado.app.help.book.getLocalUri
 import io.legado.app.help.book.getRemoteUrl
 import io.legado.app.help.book.isArchive
 import io.legado.app.help.book.isEpub
+import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.isLocalManga
 import io.legado.app.help.book.isMarkdown
 import io.legado.app.help.book.isMobi
@@ -58,6 +63,7 @@ import io.legado.app.utils.inputStream
 import io.legado.app.utils.isAbsUrl
 import io.legado.app.utils.isContentScheme
 import io.legado.app.utils.isDataUrl
+import io.legado.app.utils.openInputStream
 import io.legado.app.utils.parseToUri
 import io.legado.app.utils.printOnDebug
 import kotlinx.coroutines.currentCoroutineContext
@@ -314,7 +320,23 @@ object LocalBook {
         comicArchive: Boolean = false,
         newExport: NewExport? = null,
     ): Book {
-        if (input.size == 0L) throw EmptyFileException("Unexpected empty File")
+        if (!comicArchive && newExport == null && isPlainTextFile(input.name)) {
+            val sample = input.openInputStream().getOrThrow().use { stream ->
+                TextFileProbe.readSample(stream)
+            }
+            when (TextFileProbe.probe(sample).kind) {
+                TextFileKind.EMPTY -> throw EmptyFileException("Unexpected empty File")
+                TextFileKind.BINARY_OR_ENCRYPTED,
+                TextFileKind.UNKNOWN,
+                -> throw UnsupportedTextFileException(
+                    appCtx.getString(R.string.unsupported_text_file)
+                )
+
+                else -> Unit
+            }
+        } else if (input.size == 0L) {
+            throw EmptyFileException("Unexpected empty File")
+        }
         val (fileName, _, _, updateTime) = input
         val bookUrl = input.toString()
         val type = if (comicArchive) {
@@ -327,6 +349,17 @@ object LocalBook {
             throw java.io.IOException("Exported file conflicts with an existing local book")
         }
         if (book == null) {
+            // 同一文件可能以不同 URI 形态出现过（SAF tree 子项 URI vs 单文档 URI），
+            // 直接比较 bookUrl 会把它当成新书再插一条；先按文件身份接回旧记录。
+            val sameLocationBook = if (newExport == null) {
+                findSameLocationBook(bookUrl, fileName)
+            } else {
+                null
+            }
+            if (sameLocationBook != null) {
+                return rebindLocalBook(
+                    sameLocationBook, bookUrl, fileName, type.takeIf { comicArchive })
+            }
             // 源文件被删掉后重新导入同名文件时，书架里那条记录只是文件位置失效；
             // 直接 insert 会再裂出一条同名书，应先把它接回这次导入的文件。
             val reusableBook = if (newExport == null) findReusableStaleLocalBook(bookUrl, fileName) else null
@@ -366,19 +399,46 @@ object LocalBook {
         return book
     }
 
+    private fun isPlainTextFile(name: String): Boolean {
+        return name.endsWith(".txt", ignoreCase = true) ||
+            name.endsWith(".md", ignoreCase = true) ||
+            name.endsWith(".markdown", ignoreCase = true)
+    }
+
+    /**
+     * 找出"文件位置与本次导入相同、只是 URI 写法不同"的旧记录。
+     *
+     * SAF 的 tree 子项 URI 与单文档 URI 指向同一个文档但字符串不同：只比 [Book.bookUrl]
+     * 会把用户从本地书库打开过的书当成新书，再导入一次就出现两条同名记录。
+     * 判据用 [BookLocation.identity]（authority + documentId / 规范化路径），并且只接受
+     * 真正来自本地导入的记录（压缩包、WebDAV 的 bookUrl 不是用户文件本身）。
+     */
+    private fun findSameLocationBook(importedBookUrl: String, fileName: String): Book? {
+        if (fileName.isBlank()) return null
+        val identity = BookLocation.identity(importedBookUrl) ?: return null
+        return appDb.bookDao.getBooksByFileName(fileName).firstOrNull { book ->
+            book.isLocal &&
+                book.origin == BookType.localTag &&
+                !book.isArchive &&
+                BookLocation.identity(book.bookUrl) == identity
+        }
+    }
+
     /**
      * 找出"同名、但文件已经读不到"的旧记录，用于把重新导入的同名文件接回这条记录。
-     * 判据见 [planLocalBookImportReuse]。
+     * 判据见 [planLocalBookImportReuse]；同名记录可能有多条，必须逐条判断，不能取第一条。
      */
     private fun findReusableStaleLocalBook(importedBookUrl: String, fileName: String): Book? {
         if (fileName.isBlank()) return null
-        val existingBook = appDb.bookDao.getBookByFileName(fileName) ?: return null
-        return planLocalBookImportReuse(
-            existingBook = existingBook,
-            existingFileReadable = isBookFileReadable(existingBook),
-            importedFileName = fileName,
-            importedBookUrl = importedBookUrl,
-        )
+        return appDb.bookDao.getBooksByFileName(fileName)
+            .firstNotNullOfOrNull { existingBook ->
+                planLocalBookImportReuse(
+                    existingBook = existingBook,
+                    existingFileReadable = isBookFileReadable(existingBook),
+                    importedFileName = fileName,
+                    importedBookUrl = importedBookUrl,
+                )
+            }
     }
 
     /**
@@ -570,21 +630,30 @@ object LocalBook {
         return Pair(name, author)
     }
 
-    fun deleteBook(book: Book, deleteOriginal: Boolean) {
-        kotlin.runCatching {
+    /**
+     * 删除本地书缓存与原文件。
+     *
+     * 缓存清理是 best-effort；返回值只表示「要求删除原文件时，原文件是否真的删掉了」。
+     * 调用方（书架/本地书库同步）需要据此决定是否保留索引入口，不能把失败静默当成功。
+     */
+    fun deleteBook(book: Book, deleteOriginal: Boolean): Boolean {
+        runCatching {
             BookHelp.clearCache(book)
             if (!book.coverUrl.isNullOrEmpty()) {
                 FileUtils.delete(book.coverUrl!!)
             }
-            if (deleteOriginal) {
-                if (book.bookUrl.isContentScheme()) {
-                    val uri = book.bookUrl.toUri()
-                    DocumentFile.fromSingleUri(appCtx, uri)?.delete()
-                } else {
-                    FileUtils.delete(book.bookUrl)
-                }
-            }
         }
+        if (!deleteOriginal) return true
+        return runCatching {
+            if (book.bookUrl.isContentScheme()) {
+                val uri = book.bookUrl.toUri()
+                DocumentFile.fromSingleUri(appCtx, uri)?.delete() == true
+            } else {
+                FileUtils.delete(book.bookUrl)
+            }
+        }.onFailure {
+            AppLog.put("删除本地书籍原文件失败: ${book.bookUrl}", it)
+        }.getOrDefault(false)
     }
 
     /**

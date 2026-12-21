@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,6 +34,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -253,6 +255,14 @@ fun TxtTocRulePreviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    state.detection?.let { detection ->
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "smart_txt_toc_detection") {
+                            TxtTocDetectionCard(
+                                detection = detection,
+                                onApply = { onIntent(TxtTocRulePreviewIntent.ApplyDetection) },
+                            )
+                        }
+                    }
                     itemsIndexed(displayRules, key = { _, item -> item.rule.id }) { _, item ->
                         RulePreviewCard(
                             item = item,
@@ -274,6 +284,14 @@ fun TxtTocRulePreviewScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    state.detection?.let { detection ->
+                        item(key = "smart_txt_toc_detection") {
+                            TxtTocDetectionCard(
+                                detection = detection,
+                                onApply = { onIntent(TxtTocRulePreviewIntent.ApplyDetection) },
+                            )
+                        }
+                    }
                     itemsIndexed(displayRules, key = { _, item -> item.rule.id }) { _, item ->
                         RulePreviewListItem(
                             item = item,
@@ -477,6 +495,78 @@ private fun ChapterListSheetContent(
                         color = LegadoTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(8.dp),
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TxtTocDetectionCard(
+    detection: TxtTocDetectionUi,
+    onApply: () -> Unit,
+) {
+    GlassCard(
+        onClick = {},
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.smart_txt_toc_detection_title),
+                style = LegadoTheme.typography.titleSmall,
+            )
+            Text(
+                text = buildString {
+                    append(detection.source)
+                    append(" · ")
+                    append(
+                        stringResource(
+                            R.string.smart_txt_toc_estimated,
+                            detection.estimatedChapterCount,
+                        )
+                    )
+                    append(" · ")
+                    append(
+                        stringResource(
+                            R.string.smart_txt_toc_score,
+                            detection.score,
+                        )
+                    )
+                },
+                style = LegadoTheme.typography.bodySmall,
+                color = LegadoTheme.colorScheme.onSurfaceVariant,
+            )
+            detection.tocSummary?.let { summary ->
+                Text(
+                    text = summary,
+                    style = LegadoTheme.typography.bodySmall,
+                    color = LegadoTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = stringResource(
+                    if (detection.autoApplicable) {
+                        R.string.smart_txt_toc_auto
+                    } else {
+                        R.string.smart_txt_toc_suggest
+                    }
+                ),
+                style = LegadoTheme.typography.labelSmall,
+                color = LegadoTheme.colorScheme.primary,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onApply) {
+                    Text(stringResource(R.string.smart_txt_toc_apply))
                 }
             }
         }

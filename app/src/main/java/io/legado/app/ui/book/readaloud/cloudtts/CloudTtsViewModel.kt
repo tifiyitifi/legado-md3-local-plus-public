@@ -680,7 +680,8 @@ class CloudTtsViewModel(
         } else {
             runCatching {
                 synthesizer.resolveCustomVoices(engine, customEntries)
-            }.getOrElse {
+            }.getOrElse { error ->
+                if (error is CancellationException) throw error
                 customEntries.map { entry ->
                     CloudTtsVoiceDescriptor(
                         id = entry.id,
@@ -698,6 +699,10 @@ class CloudTtsViewModel(
     }
 
     private fun saveVoice() {
+        // 挂起写入期间弹层可能先被关闭；旧音色 id 必须在启动保存前抓下来，
+        // 否则编辑后的音色会以新 id 插入、旧记录却删不掉。
+        val editingVoiceId = _uiState.value.voiceEditor?.editingVoiceId
+        val oldVoice = editingVoiceId?.let { id -> voices.firstOrNull { it.id == id } }
         synchronized(this) {
             if (savingVoiceInFlight) return
             savingVoiceInFlight = true
@@ -717,11 +722,8 @@ class CloudTtsViewModel(
                 }
                 buildResult.voicesToSave.forEach { voice -> voiceGateway.upsertVoice(voice) }
                 val singleVoice = buildResult.voicesToSave.singleOrNull()
-                if (singleVoice != null) {
-                    _uiState.value.voiceEditor?.editingVoiceId
-                        ?.takeIf { it != singleVoice.id }
-                        ?.let { oldId -> voices.firstOrNull { it.id == oldId } }
-                        ?.let { oldVoice -> voiceGateway.deleteVoice(oldVoice) }
+                if (singleVoice != null && oldVoice != null && oldVoice.id != singleVoice.id) {
+                    voiceGateway.deleteVoice(oldVoice)
                 }
                 _uiState.update {
                     it.copy(
@@ -881,9 +883,11 @@ class CloudTtsViewModel(
         val old = editor.editingEngineId?.let { id -> engines.firstOrNull { it.id == id } }
         val now = System.currentTimeMillis()
         val resolvedOptionsJson = if (provider in CUSTOM_VOICE_SYNC_PROVIDERS) {
-            BreezeCloudTtsOptions.updateCustomVoices(
-                optionsJson = editor.optionsJson.trim().ifBlank { "{}" },
+            BreezeCloudTtsOptions.resolveEngineOptions(
+                optionsJson = editor.optionsJson,
                 customVoicesText = editor.customVoicesText,
+                hadEditorCustomVoices = old != null &&
+                    BreezeCloudTtsOptions.parseCustomVoices(old.optionsJson).isNotEmpty(),
             )
         } else {
             editor.optionsJson.trim().ifBlank { "{}" }
@@ -1659,7 +1663,7 @@ class CloudTtsViewModel(
 
 private fun String.isHttpTtsImportUri(): Boolean {
     val uri = runCatching { Uri.parse(this) }.getOrNull() ?: return false
-    return uri.scheme in setOf("legado", "yuedu") &&
+    return uri.scheme in setOf("legadolp", "legado", "yuedu") &&
             uri.host == "import" && uri.path.equals("/httpTTS", ignoreCase = true)
 }
 
