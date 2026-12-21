@@ -39,6 +39,11 @@ try {
     }
 
     $adb = (Get-Command adb -ErrorAction SilentlyContinue).Source
+    if (-not $adb -and $sdk) {
+        $adbName = if ($env:OS -eq 'Windows_NT') { 'adb.exe' } else { 'adb' }
+        $candidate = Join-Path $sdk "platform-tools/$adbName"
+        if (Test-Path -LiteralPath $candidate) { $adb = $candidate }
+    }
     Check ([bool]$adb) 'adb is available'
     Check (Test-Path -LiteralPath 'AGENTS.localplus.md') 'AGENTS.localplus.md exists'
     Check (Test-Path -LiteralPath 'keystore/debug.keystore') 'fixed debug keystore exists'

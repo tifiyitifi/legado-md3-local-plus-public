@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -465,7 +466,7 @@ private fun RandomRoamAppearanceOptions(
     appearance: RandomRoamPadAppearance,
     onChange: (RandomRoamPadAppearance) -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     var knownIssuesExpanded by rememberSaveable { mutableStateOf(false) }
 
     AppText(
@@ -487,7 +488,7 @@ private fun RandomRoamAppearanceOptions(
                 RandomRoamPadAppearance.MaxStartDelaySeconds.toFloat(),
             steps = RandomRoamPadAppearance.MaxStartDelaySeconds - 2,
             valueLabel = { value ->
-                context.getString(R.string.random_roam_fade_seconds_value, value.roundToInt())
+                resources.getString(R.string.random_roam_fade_seconds_value, value.roundToInt())
             },
             onValueChange = { value ->
                 onChange(appearance.copy(startDelaySeconds = value.roundToInt()).normalized())
@@ -656,7 +657,7 @@ private fun BlockDurationSlider(
     defaultValue: Int,
     onChange: (Int) -> Unit,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     SliderSettingItem(
         title = title,
         value = seconds.toFloat(),
@@ -665,7 +666,7 @@ private fun BlockDurationSlider(
             RandomRoamPadAppearance.MaxDurationSeconds.toFloat(),
         steps = RandomRoamPadAppearance.MaxDurationSeconds - 2,
         valueLabel = { value ->
-            context.getString(R.string.random_roam_fade_seconds_value, value.roundToInt())
+            resources.getString(R.string.random_roam_fade_seconds_value, value.roundToInt())
         },
         onValueChange = { value -> onChange(value.roundToInt()) },
     )

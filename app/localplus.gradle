@@ -215,10 +215,13 @@ apply plugin: 'jacoco'
 def jacocoExtensionClass = Class.forName('org.gradle.testing.jacoco.plugins.JacocoTaskExtension', true, project.buildscript.classLoader)
 def jacocoReportClass = Class.forName('org.gradle.testing.jacoco.tasks.JacocoReport', true, project.buildscript.classLoader)
 def jacocoVerificationClass = Class.forName('org.gradle.testing.jacoco.tasks.JacocoCoverageVerification', true, project.buildscript.classLoader)
-tasks.withType(Test).configureEach {
-    extensions.configure(jacocoExtensionClass) {
-        enabled = true
-    }
+tasks.withType(Test).configureEach { testTask ->
+    def jacoco = testTask.extensions.getByType(jacocoExtensionClass)
+    jacoco.setEnabled(true)
+    // Robolectric's sandbox classloader loads app classes without a code
+    // source location; without this JaCoCo skips every Robolectric test.
+    jacoco.setIncludeNoLocationClasses(true)
+    jacoco.setExcludes(['jdk.internal.*'])
 }
 
 def localplusClassDirectories = fileTree("$buildDir") {

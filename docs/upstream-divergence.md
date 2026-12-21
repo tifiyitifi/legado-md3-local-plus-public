@@ -918,3 +918,19 @@ v2 的章节箭头从按钮行两端改到目录按钮两侧；新增 v3 默认�
 | `docs/apk-release.md` | done | 重写为公开库 CI 发布 runbook |
 | `docs/coexistence.md` / `docs/dev-process.md` | done | 同步公开发布说明 |
 | `docs/releases/3.27.0-upstream-3.26.34.md` | done | 改为公开库 CI 发布说明 |
+
+## 覆盖率门禁修复与测试补强（Local+，2026-12-22）
+
+- 修复 Jacoco 对 Robolectric 测试不计覆盖的问题：`includeNoLocationClasses=true` 并排除 `jdk.internal.*`，使 Robolectric 沙箱加载的 Local+ 类也计入行覆盖。
+- 补齐 LocalShelf 仓库/扫描/网关、ViewModel、Compose 内容与组件测试，Local+ 包行覆盖率由 16% 提升到 80% 门槛以上（本地仅 Local+ 测试已实测约 85%）。
+- `check-env.ps1` 在 CI 中直接从已配置的 Android SDK `platform-tools` 查找 adb。
+- 发版 workflow 使用 runner 预装 Android SDK、构建 pinned UI fork 制品并强制 Python UTF-8 输出。
+
+| 文件 | 状态 | 原因 |
+|---|---|---|
+| `app/localplus.gradle` | done | 让 JaCoCo 统计 Robolectric 测试覆盖 |
+| `app/src/test/java/io/legado/app/localplus/localshelf/data/LocalShelfRepositoryOperationsTest.kt` | done | 仓库、归档、维护与随机漫游网关测试（新增） |
+| `app/src/test/java/io/legado/app/localplus/localshelf/LocalShelfViewModelTest.kt` | done | ViewModel intent、分页、导航、打开/移除/扫描流程测试（新增） |
+| `app/src/test/java/io/legado/app/localplus/localshelf/LocalShelfContentTest.kt` | done | Compose 书库内容网格/列表/空态/对话框交互测试（新增） |
+| `app/src/test/java/io/legado/app/localplus/localshelf/LocalShelfComponentsTest.kt` | done | 来源面板、配置区、添加/归档/操作/帮助组件测试（新增） |
+| `scripts/check-env.ps1` | done | adb 可从 Android SDK platform-tools 查找 |
