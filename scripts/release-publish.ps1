@@ -152,7 +152,7 @@ try {
         $deadline = $started.AddMinutes($WatchTimeoutMinutes)
         $run = $null
         while ((Get-Date) -lt $deadline) {
-            $raw = (& gh run list --repo $repoPath --workflow localplus-release.yml --branch $TriggerBranch --limit 10 --json databaseId,status,conclusion,headSha,url,createdAt 2>$null)
+            $raw = (& gh run list --repo $repoPath --workflow localplus-release.yml --limit 20 --json databaseId,status,conclusion,headSha,url,createdAt 2>$null)
             if ($LASTEXITCODE -eq 0 -and $raw) {
                 try {
                     $runs = @($raw | ConvertFrom-Json)

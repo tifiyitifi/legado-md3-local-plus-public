@@ -22,8 +22,6 @@ jobs:
   release:
     runs-on: windows-latest
     env:
-      GRADLE_USER_HOME: ${{ runner.temp }}\gradle-home
-      RELEASE_STORE_FILE: ${{ runner.temp }}\release.jks
       RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
       RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -57,6 +55,7 @@ jobs:
       - name: Restore signing key
         shell: pwsh
         env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}\release.jks
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:SIGNING_KEY)) {
@@ -114,12 +113,18 @@ jobs:
 
       - name: Release gate
         shell: pwsh
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}\gradle-home
+          RELEASE_STORE_FILE: ${{ runner.temp }}\release.jks
         run: |
           pwsh -NoProfile -File scripts/release-gate.ps1 `
             -Full -SkipBuild -JsonPath dist/release-gate.json
 
       - name: Build release APKs
         shell: pwsh
+        env:
+          GRADLE_USER_HOME: ${{ runner.temp }}\gradle-home
+          RELEASE_STORE_FILE: ${{ runner.temp }}\release.jks
         run: |
           pwsh -NoProfile -File scripts/build-apk.ps1 `
             -Product all -Abi all -OutDir dist/release
