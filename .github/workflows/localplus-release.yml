@@ -68,6 +68,12 @@ jobs:
           & $env:ANDROID_SDKMANAGER "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
           if ($LASTEXITCODE -ne 0) { throw "sdkmanager failed with exit code $LASTEXITCODE" }
 
+      - name: Prepare pinned UI forks
+        shell: pwsh
+        run: |
+          python --version
+          python scripts/prepare-ui-forks.py
+
       - name: Install Local+ hooks for the gate
         shell: pwsh
         run: git config --local core.hooksPath .githooks
