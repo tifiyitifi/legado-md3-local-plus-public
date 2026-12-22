@@ -998,6 +998,12 @@ sealed interface ReadBookIntent {
     data class TextActionReplace(val text: String) : ReadBookIntent
     data class TextActionSearchContent(val text: String) : ReadBookIntent
     data class TextActionDict(val text: String) : ReadBookIntent
+    data class TextActionExternalDict(
+        val text: String,
+        val gravity: Int? = null,
+        val height: Int? = null,
+        val width: Int? = null,
+    ) : ReadBookIntent
     data class OpenAiTextClean(
         val text: String,
         val chapterIndex: Int,
@@ -1479,6 +1485,12 @@ sealed interface ReadBookSheet {
     data object PageKeyConfig : ReadBookSheet
     data object InfoConfig : ReadBookSheet
     data class Dict(val word: String) : ReadBookSheet
+    data class ExternalDict(
+        val word: String,
+        val gravity: Int? = null,
+        val height: Int? = null,
+        val width: Int? = null,
+    ) : ReadBookSheet
     data class Bookmark(
         val bookmark: io.legado.app.data.entities.Bookmark,
         val editPos: Int = -1,
@@ -2227,6 +2239,12 @@ sealed interface ConfigUpdate {
         override val actions = emptySet<ConfigUpdateAction>()
     }
     data class ShowSelectMenuIcon(val value: Boolean) : ConfigUpdate {
+        override val actions = emptySet<ConfigUpdateAction>()
+    }
+    data class ExternalDictDirectLaunch(val value: Boolean) : ConfigUpdate {
+        override val actions = emptySet<ConfigUpdateAction>()
+    }
+    data class ExternalDictApp(val value: String) : ConfigUpdate {
         override val actions = emptySet<ConfigUpdateAction>()
     }
     data class ShowReadTitleAddition(val value: Boolean) : ConfigUpdate {
