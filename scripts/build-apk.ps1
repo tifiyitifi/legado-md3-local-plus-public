@@ -26,6 +26,7 @@ param(
     [switch]$Offline,
     [switch]$VerifyOnly,
     [switch]$DryRun,
+    [int]$MaxWorkers = 0,
     [string]$JavaHome = $env:JAVA_HOME,
     [string]$SdkRoot = $env:ANDROID_HOME,
     [string]$GradleHome = $env:GRADLE_USER_HOME,
@@ -318,6 +319,7 @@ try {
 
         Write-Host "Building $($taskList -join ' ') (enableAbiSplits=true)..."
         $gradleArguments = @($taskList) + @('-PenableAbiSplits=true', '--no-configuration-cache', '--console=plain')
+        if ($MaxWorkers -gt 0) { $gradleArguments += "--max-workers=$MaxWorkers" }
         if ($Offline) { $gradleArguments += '--offline' }
         & .\gradlew.bat @gradleArguments
         if ($LASTEXITCODE -ne 0) { Fail 'Gradle build failed' }

@@ -924,7 +924,8 @@ v2 的章节箭头从按钮行两端改到目录按钮两侧；新增 v3 默认�
 - 修复 Jacoco 对 Robolectric 测试不计覆盖的问题：`includeNoLocationClasses=true` 并排除 `jdk.internal.*`，使 Robolectric 沙箱加载的 Local+ 类也计入行覆盖。
 - 补齐 LocalShelf 仓库/扫描/网关、ViewModel、Compose 内容与组件测试，Local+ 包行覆盖率由 16% 提升到 80% 门槛以上（本地仅 Local+ 测试已实测约 85%）。
 - `check-env.ps1` 在 CI 中直接从已配置的 Android SDK `platform-tools` 查找 adb。
-- 发版 workflow 使用 runner 预装 Android SDK、构建 pinned UI fork 制品并强制 Python UTF-8 输出。
+- 发版 workflow 使用 runner 预装 Android SDK、构建 pinned UI fork 制品并强制 Python UTF-8 输出；release APK 构建在 CI 使用 `-MaxWorkers 1` 串行编译 core/comic，避免双变体并行编译 OOM。
+- `RandomRoamPadSettings.kt` 的滑块标签改用 `LocalResources.current` 读取配置感知资源，修复 lint 报错。
 
 | 文件 | 状态 | 原因 |
 |---|---|---|

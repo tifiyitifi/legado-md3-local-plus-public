@@ -101,6 +101,7 @@ pwsh -NoProfile -File scripts/release-publish.ps1 -Watch
 
 # 4. 需要本地构建六个 release APK 时（正式发布由公开库 CI 完成）
 pwsh -NoProfile -File scripts/build-apk.ps1 -Product all -Abi all
+# 内存较小的机器或 CI 可串行编译：加 -MaxWorkers 1
 pwsh -NoProfile -File scripts/build-apk.ps1 -VerifyOnly
 
 # 5. 本地安装（按设备 ABI 选择，缺失时回落 universal）

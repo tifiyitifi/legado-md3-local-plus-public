@@ -156,7 +156,7 @@ jobs:
           RELEASE_STORE_FILE: ${{ runner.temp }}\release.jks
         run: |
           pwsh -NoProfile -File scripts/build-apk.ps1 `
-            -Product all -Abi all -OutDir dist/release
+            -Product all -Abi all -OutDir dist/release -MaxWorkers 1
 
       - name: Collect R8 mappings
         shell: pwsh
