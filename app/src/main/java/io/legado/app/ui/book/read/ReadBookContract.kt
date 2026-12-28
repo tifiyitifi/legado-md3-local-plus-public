@@ -27,6 +27,8 @@ import io.legado.app.feature.reader.core.random.RandomRoamScopeChoice
 import io.legado.app.model.translation.TranslationChapterStatus
 import io.legado.app.ui.book.read.sheet.ReaderBookSheetTab
 import io.legado.app.ui.book.searchContent.SearchResult
+import io.legado.app.ui.dict.ColorDictApp
+import io.legado.app.ui.dict.ColorDictGeometry
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.ImmutableSet
@@ -316,6 +318,9 @@ data class ReadBookUiState(
     val pendingBookmarkTarget: PendingBookmarkTarget? = null,
     /** 离线缓存弹窗的范围预览，由输入防抖后回填。 */
     val cacheRangePreview: CacheRangePreview? = null,
+    /** 支持 ColorDict/GoldenDict 协议的已安装辞典应用（ViewModel 查询）。 */
+    val externalDictApps: ImmutableList<ColorDictApp> = persistentListOf(),
+    val externalDictLoading: Boolean = false,
     // Menu state (for overflow menu)
     val isLocalTxt: Boolean = false,
     val isEpub: Boolean = false,
@@ -998,6 +1003,29 @@ sealed interface ReadBookIntent {
     data class TextActionReplace(val text: String) : ReadBookIntent
     data class TextActionSearchContent(val text: String) : ReadBookIntent
     data class TextActionDict(val text: String) : ReadBookIntent
+    data class TextActionExternalDict(
+        val text: String,
+        val gravity: Int? = null,
+        val height: Int? = null,
+        val width: Int? = null,
+    ) : ReadBookIntent
+    /** 加载支持 ColorDict/GoldenDict 协议的已安装辞典应用。 */
+    data object LoadExternalDictApps : ReadBookIntent
+    /** 按设置直达默认辞典，否则弹出应用列表。 */
+    data class RequestExternalDict(
+        val text: String,
+        val gravity: Int? = null,
+        val height: Int? = null,
+        val width: Int? = null,
+    ) : ReadBookIntent
+    /** 用户在应用列表中点选了一个辞典应用。 */
+    data class SelectExternalDictApp(
+        val app: ColorDictApp,
+        val text: String,
+        val gravity: Int? = null,
+        val height: Int? = null,
+        val width: Int? = null,
+    ) : ReadBookIntent
     data class OpenAiTextClean(
         val text: String,
         val chapterIndex: Int,
@@ -1348,6 +1376,13 @@ sealed interface ReadBookEffect {
     data class MenuImageStyleChanged(val style: String) : ReadBookEffect
     data class SyncBookProgress(val book: Book) : ReadBookEffect
 
+    // 应用辞典：由 Route/Activity 构造并启动外部辞典 Intent
+    data class LaunchExternalDict(
+        val app: ColorDictApp,
+        val text: String,
+        val geometry: ColorDictGeometry?,
+    ) : ReadBookEffect
+
     // Text action menu (needs Activity for View operations)
     data class TextActionAloudPosition(val chapterPosition: Int) : ReadBookEffect
     data class TextActionSpeak(val text: String) : ReadBookEffect
@@ -1479,6 +1514,12 @@ sealed interface ReadBookSheet {
     data object PageKeyConfig : ReadBookSheet
     data object InfoConfig : ReadBookSheet
     data class Dict(val word: String) : ReadBookSheet
+    data class ExternalDict(
+        val word: String,
+        val gravity: Int? = null,
+        val height: Int? = null,
+        val width: Int? = null,
+    ) : ReadBookSheet
     data class Bookmark(
         val bookmark: io.legado.app.data.entities.Bookmark,
         val editPos: Int = -1,
@@ -2227,6 +2268,12 @@ sealed interface ConfigUpdate {
         override val actions = emptySet<ConfigUpdateAction>()
     }
     data class ShowSelectMenuIcon(val value: Boolean) : ConfigUpdate {
+        override val actions = emptySet<ConfigUpdateAction>()
+    }
+    data class ExternalDictDirectLaunch(val value: Boolean) : ConfigUpdate {
+        override val actions = emptySet<ConfigUpdateAction>()
+    }
+    data class ExternalDictApp(val value: String) : ConfigUpdate {
         override val actions = emptySet<ConfigUpdateAction>()
     }
     data class ShowReadTitleAddition(val value: Boolean) : ConfigUpdate {
